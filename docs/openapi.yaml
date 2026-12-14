@@ -1,0 +1,1569 @@
+openapi: 3.0.3
+info:
+  title: AXISTant Backend (BFF) API
+  version: "2026-12-13"
+  description: |
+    API ของ backend AXISTant สำหรับ UC01 (`APP_UC=uc01_chat`) รูปแบบ request และ response ของ `/conversation` และ `/history/*` ตามแบบ be-ptt-abdul หน้า UI เดิมจึงเรียกใช้ได้ทันที
+
+    การยืนยันตัวตนขึ้นกับ `AUTH_MODE` ของ backend
+    - `entra` (ค่าเริ่มต้น) ส่ง access token ของ BFF ใน `Authorization: Bearer` ใช้ปุ่ม Authorize แล้ววาง token ในช่อง bearerAuth
+    - `jwt` ส่ง token HS256 แบบ be-ptt-abdul ใน header `Access_Token` วางในช่อง accessToken
+    - `easyauth` App Service ใส่ header `X-MS-CLIENT-PRINCIPAL*` ให้เอง
+    - `none` ไม่ต้องส่งตัวตน ใช้ได้เฉพาะเครื่อง dev
+
+    ทุก env ที่ไม่ใช่ prod ถือว่าผู้ใช้อยู่หน่วยงานตาม `DEV_DEPARTMENT_CODE` จนกว่าจะมี PIS ผู้ใช้ที่หน่วยงานไม่มี scope ใน UC จะได้ 403 จาก API ถามตอบและไฟล์อ้างอิง
+
+    เมื่อเปิดหน้าทดสอบ (`DEV_UI_ENABLED=true` และไม่ใช่ prod) ทุก API รับ header `X-Dev-Department` เพื่อทดสอบในนามหน่วยงานอื่น และ `X-Dev-Scope` เพื่อจำกัดให้เห็น scope เดียว ตัวตนของผู้ใช้ยังต้องผ่านการยืนยันตามปกติ ใน prod ระบบไม่อ่าน header ทั้งสอง
+
+    API ของประวัติแชทตอบ 404 เมื่อ backend ไม่ได้ตั้งค่า Cosmos DB สำหรับประวัติแชท
+servers:
+  - url: /
+security:
+  - bearerAuth: []
+  - accessToken: []
+  - {}
+tags:
+  - name: ระบบ
+  - name: ถามตอบ
+  - name: ประวัติแชท
+  - name: กิจกรรม
+    description: กิจกรรมล่าสุดของผู้ใช้ใน UC นี้ สำหรับหน้าแรก
+  - name: ไฟล์อ้างอิง
+  - name: งานตั้งเวลา
+    description: งานที่ระบบถามคำสั่งงานตามรอบเวลา ส่งผลเข้าแชต และส่งออกเป็น Word หรือ Excel ใช้ Cosmos DB เดียวกับประวัติแชท
+  - name: หน้าทดสอบ
+    description: เปิดเมื่อ `DEV_UI_ENABLED=true` และ `APP_ENV` ไม่ใช่ prod
+
+paths:
+  /health:
+    get:
+      tags: [ระบบ]
+      summary: ตรวจสถานะ
+      description: ตรวจว่า backend ทำงานอยู่และเป็นของ UC ใด ใช้เป็น health probe ได้
+      operationId: health
+      security: []
+      responses:
+        "200":
+          description: ทำงานปกติ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, example: ok}
+                  uc: {type: string, example: UC-01}
+
+  /me:
+    get:
+      tags: [ระบบ]
+      summary: ผู้ใช้ที่เข้าระบบ
+      description: >-
+        ชื่อ อีเมล หน่วยงาน scope และบทบาทที่ผู้ใช้ใช้ได้ใน UC นี้ สำหรับเมนูบัญชีและหน้าตั้งค่า
+        has_access เป็น false เมื่อหน่วยงานไม่มี scope ใน UC นี้ หน้าเว็บจึงแสดงสถานะไม่มีสิทธิ์ได้
+      operationId: me
+      responses:
+        "200":
+          description: ข้อมูลผู้ใช้
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user_id: {type: string}
+                  email: {type: string}
+                  display_name: {type: string}
+                  department: {type: string, nullable: true, example: บบญ}
+                  department_code: {type: string, nullable: true, example: "20101234"}
+                  uc: {type: string, example: UC-01}
+                  has_access: {type: boolean}
+                  visible_scopes: {type: array, items: {type: string}, example: [UC-01-1, UC-01-6]}
+                  scope_roles:
+                    type: object
+                    additionalProperties: {type: array, items: {type: string}}
+                    description: scope ไปยังรหัสบทบาท
+                  roles: {type: array, items: {type: string}, description: รหัสบทบาททั้งหมดจากทุก scope ไม่ซ้ำกัน}
+                  features:
+                    type: object
+                    description: ส่วนที่ backend นี้เปิดใช้ หน้าเว็บใช้ซ่อนเมนูที่ใช้ไม่ได้
+                    properties:
+                      history: {type: boolean, description: มีประวัติแชท (Cosmos DB)}
+                      tasks: {type: boolean, description: มีงานตั้งเวลา}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+
+  /history/ensure:
+    get:
+      tags: [ระบบ]
+      summary: ตรวจประวัติแชท
+      description: ตรวจว่าตั้งค่าและเชื่อมต่อ Cosmos DB สำหรับประวัติแชทได้
+      operationId: ensureHistory
+      security: []
+      responses:
+        "200":
+          description: เชื่อมต่อได้
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Message"}
+        "404":
+          description: ไม่ได้ตั้งค่าประวัติแชท
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "500":
+          description: เชื่อมต่อ Cosmos DB ไม่ได้
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Message"}
+
+  /conversation:
+    post:
+      tags: [ถามตอบ]
+      summary: ถามตอบ (ไม่บันทึกประวัติ)
+      description: |
+        ส่งคำถามให้ orchestrator ตอบพร้อม citation โดยไม่บันทึกลง Cosmos DB ข้อความ user สุดท้ายคือคำถาม ข้อความ user และ assistant ก่อนหน้าใช้เป็นบริบทตาม `HISTORY_TURNS` ส่วนข้อความ role tool ถูกข้าม
+      operationId: conversation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ChatRequest"}
+            example:
+              messages:
+                - {role: user, content: ข้อกำหนดการลาพักร้อนมีอะไรบ้าง}
+              history_metadata: {}
+      responses:
+        "200":
+          description: คำตอบ
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ChatResponse"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /history/generate:
+    post:
+      tags: [ถามตอบ]
+      summary: ถามตอบและบันทึกประวัติ
+      description: |
+        ถ้าไม่ส่ง `conversation_id` ระบบสร้างบทสนทนาใหม่ แล้วบันทึกคำถาม citation และคำตอบ `id` ของ response คือ message id ของคำตอบ ใช้ส่ง feedback ได้
+      operationId: historyGenerate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/GenerateRequest"}
+            example:
+              messages:
+                - {role: user, content: ข้อกำหนดการลาพักร้อนมีอะไรบ้าง}
+      responses:
+        "200":
+          description: คำตอบ `history_metadata` มี conversation_id และมี title กับ date เมื่อสร้างบทสนทนาใหม่
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ChatResponse"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/HistoryNotFound"}
+
+  /history/update:
+    post:
+      tags: [ประวัติแชท]
+      summary: บันทึกคำตอบเพิ่ม
+      description: |
+        บันทึกข้อความ assistant สุดท้าย และข้อความ tool ก่อนหน้าถ้ามี ลงบทสนทนา คงไว้ให้เข้ากับหน้า UI เดิม ปกติ `/history/generate` บันทึกให้แล้ว
+      operationId: historyUpdate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [conversation_id, messages]
+              properties:
+                conversation_id: {type: string}
+                messages:
+                  type: array
+                  description: ข้อความสุดท้ายต้องเป็น role assistant
+                  items: {$ref: "#/components/schemas/ChatMessage"}
+      responses:
+        "200":
+          description: บันทึกแล้ว
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: {type: boolean, example: true}
+        "400":
+          description: ไม่มี conversation_id หรือข้อความสุดท้ายไม่ใช่ assistant
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/HistoryNotFound"}
+
+  /history/message_feedback:
+    post:
+      tags: [ประวัติแชท]
+      summary: ให้ feedback คำตอบ
+      description: ค่า feedback เป็นข้อความอิสระ หน้าทดสอบใช้ positive และ negative
+      operationId: historyMessageFeedback
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message_id, message_feedback]
+              properties:
+                message_id: {type: string}
+                message_feedback: {type: string, example: positive}
+      responses:
+        "200":
+          description: บันทึกแล้ว
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: Feedback saved}
+                  message_id: {type: string}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/HistoryNotFound"}
+
+  /history/list:
+    get:
+      tags: [ประวัติแชท]
+      summary: รายการบทสนทนา
+      description: >-
+        บทสนทนาของผู้ใช้ เรียงจากที่แก้ไขล่าสุด ครั้งละ 25 รายการ (เปลี่ยนได้ด้วย limit) บทสนทนาของงานตั้งเวลามี task_id
+        ใช้ kind=chat ใน sidebar แชทปกติ และ kind=task ใน sidebar งานตั้งเวลา ถ้าไม่ส่ง kind จะได้ทุกบทสนทนาเหมือนเดิม
+        sidebar ขอ pinned=true สำหรับส่วนปักหมุด และ pinned=false สำหรับส่วนล่าสุด
+        หน้าประวัติใช้ q ค้นชื่อบทสนทนา และใช้ header X-Total-Count แสดงจำนวนทั้งหมดและแบ่งหน้า
+      operationId: historyList
+      parameters:
+        - name: offset
+          in: query
+          schema: {type: integer, default: 0, minimum: 0}
+        - name: limit
+          in: query
+          schema: {type: integer, default: 25, minimum: 1, maximum: 100}
+        - name: kind
+          in: query
+          description: chat = ไม่รวมบทสนทนาของงานตั้งเวลา, task = เฉพาะบทสนทนาของงานตั้งเวลา (รวมงานที่ลบแล้ว)
+          schema: {type: string, enum: [chat, task]}
+        - name: pinned
+          in: query
+          description: true = เฉพาะที่ปักหมุด, false = เฉพาะที่ไม่ได้ปักหมุด, ไม่ส่ง = ทั้งหมด
+          schema: {type: string, enum: ["true", "false"]}
+        - name: q
+          in: query
+          description: ค้นในชื่อบทสนทนา ไม่สนตัวพิมพ์เล็กใหญ่
+          schema: {type: string}
+      responses:
+        "200":
+          description: รายการบทสนทนา
+          headers:
+            X-Total-Count:
+              description: จำนวนบทสนทนาทั้งหมดที่ตรงเงื่อนไข (ทุกหน้า)
+              schema: {type: integer}
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/Conversation"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/HistoryNotFound"}
+
+  /activity/recent:
+    get:
+      tags: [กิจกรรม]
+      summary: กิจกรรมล่าสุด
+      description: |
+        กิจกรรมของผู้ใช้ใน UC นี้ เรียงจากล่าสุด สำหรับส่วน "กิจกรรมล่าสุด" ของหน้าแรก มาจากสามแหล่งใน Cosmos DB ของประวัติแชท
+        1. แชทที่ผู้ใช้ถาม หนึ่งรายการต่อบทสนทนา ตามเวลาข้อความล่าสุด (ไม่รวมบทสนทนาของงานตั้งเวลา)
+        2. รอบของงานตั้งเวลา ระบบทำตามรอบเวลา หรือผู้ใช้สั่งรันเอง สำเร็จได้สถานะ success ไม่สำเร็จได้ review พร้อมเหตุผลใน detail
+        3. การเปลี่ยนแปลงงานตั้งเวลาที่ผู้ใช้ทำ เช่น สร้างงาน แก้ไขการตั้งค่า พักงาน เปิดใช้งาน ข้ามรอบ ลบงาน (รวมงานที่ลบแล้วแต่ยังไม่ถูกลบถาวร)
+        หน้าแรกที่รวมหลาย UC เรียก API นี้ของ backend แต่ละ UC แล้วเรียงรวมกันด้วย `at` ถ้าปิดงานตั้งเวลา (`TASKS_ENABLED=false`) จะได้เฉพาะแชท
+      operationId: recentActivity
+      parameters:
+        - name: days
+          in: query
+          description: ย้อนหลังกี่วัน หน้าแรกใช้ 7 หรือ 30
+          schema: {type: integer, default: 7, minimum: 1, maximum: 90}
+        - name: q
+          in: query
+          description: ค้นในชื่อกิจกรรม (ไทยและอังกฤษ) รหัสอ้างอิง และชื่อผู้ใช้ ไม่สนตัวพิมพ์เล็กใหญ่
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer, default: 50, minimum: 1, maximum: 200}
+      responses:
+        "200":
+          description: กิจกรรมในช่วงวันที่ขอ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  uc: {type: string, example: UC01}
+                  days: {type: integer, example: 7}
+                  since: {type: string, format: date-time}
+                  total: {type: integer, description: จำนวนที่ตรงเงื่อนไขทั้งหมดก่อนตัดตาม limit}
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/ActivityItem"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/HistoryNotFound"}
+
+  /history/read:
+    post:
+      tags: [ประวัติแชท]
+      summary: เปิดบทสนทนา
+      description: ข้อความทั้งหมดในบทสนทนา เรียงตามเวลา ข้อความ role tool เก็บ citation ของคำตอบที่ตามมา
+      operationId: historyRead
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ConversationId"}
+      responses:
+        "200":
+          description: ข้อความในบทสนทนา
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  conversation_id: {type: string}
+                  messages:
+                    type: array
+                    items: {$ref: "#/components/schemas/StoredMessage"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/ConversationNotFound"}
+
+  /history/export:
+    get:
+      tags: [ประวัติแชท]
+      summary: ส่งออกคำตอบในแชตเป็น Word หรือ Excel
+      description: คำตอบหนึ่งข้อความพร้อมคำถามก่อนหน้าและแหล่งอ้างอิงของคำตอบนั้น รูปแบบไฟล์เหมือน `GET /tasks/{task_id}/runs/{run_id}/export`
+      operationId: historyExport
+      parameters:
+        - name: conversation_id
+          in: query
+          required: true
+          schema: {type: string}
+        - name: message_id
+          in: query
+          required: true
+          description: id ของข้อความ role assistant จาก `/history/read`
+          schema: {type: string}
+        - $ref: "#/components/parameters/ExportFormat"
+      responses:
+        "200": {$ref: "#/components/responses/ExportFile"}
+        "400":
+          description: format ไม่ใช่ docx หรือ xlsx
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/HistoryNotFound"}
+
+  /history/pin:
+    post:
+      tags: [ประวัติแชท]
+      summary: ปักหมุดหรือเลิกปักหมุดบทสนทนา
+      description: การปักหมุดไม่เปลี่ยน updatedAt บทสนทนาจึงอยู่ที่เดิมในรายการตามวันที่ ดูรายการที่ปักหมุดด้วย GET /history/list?pinned=true
+      operationId: historyPin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [conversation_id, pinned]
+              properties:
+                conversation_id: {type: string}
+                pinned: {type: boolean}
+      responses:
+        "200":
+          description: บทสนทนาหลังแก้ไข
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Conversation"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/ConversationNotFound"}
+
+  /history/rename:
+    post:
+      tags: [ประวัติแชท]
+      summary: เปลี่ยนชื่อบทสนทนา
+      operationId: historyRename
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [conversation_id, title]
+              properties:
+                conversation_id: {type: string}
+                title: {type: string}
+      responses:
+        "200":
+          description: บทสนทนาหลังแก้ไข
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Conversation"}
+        "400":
+          description: ไม่มี title
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/ConversationNotFound"}
+
+  /history/delete:
+    delete:
+      tags: [ประวัติแชท]
+      summary: ลบบทสนทนา
+      description: ลบบทสนทนาและข้อความทั้งหมดในบทสนทนา ส่ง conversation_id ใน body
+      operationId: historyDelete
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ConversationId"}
+      responses:
+        "200":
+          description: ลบแล้ว
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: Conversation deleted}
+                  conversation_id: {type: string}
+        "400": {$ref: "#/components/responses/MissingConversationId"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/HistoryNotFound"}
+
+  /history/delete_all:
+    delete:
+      tags: [ประวัติแชท]
+      summary: ลบบทสนทนาทั้งหมด
+      description: ลบทุกบทสนทนาของผู้ใช้
+      operationId: historyDeleteAll
+      responses:
+        "200":
+          description: ลบแล้ว
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: Deleted 3 conversations}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/HistoryNotFound"}
+
+  /history/clear:
+    post:
+      tags: [ประวัติแชท]
+      summary: ล้างข้อความ
+      description: ลบข้อความในบทสนทนาแต่เก็บบทสนทนาไว้
+      operationId: historyClear
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ConversationId"}
+      responses:
+        "200":
+          description: ล้างแล้ว
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: Messages cleared}
+                  conversation_id: {type: string}
+        "400": {$ref: "#/components/responses/MissingConversationId"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/HistoryNotFound"}
+
+  /content/{filepath}:
+    get:
+      tags: [ไฟล์อ้างอิง]
+      summary: เปิดไฟล์อ้างอิง
+      description: |
+        ส่งไฟล์จาก Blob container ของ UC หลังตรวจกับ AI Search index ว่าผู้ใช้มีสิทธิ์เห็นไฟล์นี้ PDF รูปภาพ และข้อความเปิดในเบราว์เซอร์ ไฟล์อื่นเป็นการดาวน์โหลด ต้องตั้ง `CONTENT_ACCOUNT_URL`, `CONTENT_CONTAINER` และ AI Search
+      operationId: content
+      parameters:
+        - $ref: "#/components/parameters/Filepath"
+      responses:
+        "200": {$ref: "#/components/responses/File"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/FileNotFound"}
+
+  /content:
+    post:
+      tags: [ไฟล์อ้างอิง]
+      summary: ขอลิงก์ไฟล์อ้างอิงใน Blob storage
+      description: |
+        รูปแบบเดียวกับ backend เดิม ส่ง filepath ของ citation ใน `citation` แล้วได้ลิงก์ใน `data` ระบบตรวจสิทธิ์แบบเดียวกับ `GET /content/{filepath}` แล้วให้ลิงก์ SAS แบบอ่านอย่างเดียวไปที่ไฟล์นั้นใน Blob storage โดยตรง ใส่ใน iframe หรือ img ได้โดยไม่ต้องส่ง token ลิงก์หมดอายุตาม `CONTENT_LINK_SECONDS` (ค่าเริ่มต้น 300 วินาที) PDF รูปภาพ และข้อความเปิดในเบราว์เซอร์ ไฟล์อื่นเป็นการดาวน์โหลด
+
+        ลิงก์ลงนามด้วย user delegation key ของ identity ของ app จึงต้องมีสิทธิ์ Storage Blob Data Reader หรือสูงกว่าที่ระดับ storage account
+      operationId: contentBlobLink
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [citation]
+              properties:
+                citation:
+                  type: string
+                  description: ค่า filepath ของ citation
+                  example: บรญ/UC01/UC01-2/Input/common-kb/TFRS16.pdf
+      responses:
+        "200":
+          description: ลิงก์ไปที่ไฟล์
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {type: string, format: uri, description: ลิงก์ SAS ไปที่ไฟล์ (ชื่อ field ตาม backend เดิม)}
+                  url: {type: string, format: uri, description: ค่าเดียวกับ data}
+                  expires: {type: string, format: date-time, example: "2026-12-11T09:05:00Z"}
+                  title: {type: string, example: TFRS16.pdf}
+                  content_type: {type: string, example: application/pdf}
+        "400":
+          description: ไม่มี `citation`
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+              example: {error: citation is required}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/FileNotFound"}
+        "503":
+          description: Storage ไม่ให้ user delegation key เช่น identity ของ app ไม่มีสิทธิ์ที่ระดับ storage account
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /content-viewer/{filepath}:
+    get:
+      tags: [ไฟล์อ้างอิง]
+      summary: ลิงก์ไฟล์อ้างอิงสำหรับ viewer
+      description: |
+        ตรวจสิทธิ์แบบเดียวกับ `/content` แล้วคืนลิงก์ `/content-link` ที่ลงนามไว้สำหรับไฟล์นั้น และ config ของ ONLYOFFICE ที่ลงนามด้วย secret ของ Document Server ต้องตั้ง `CONTENT_LINK_SECRET` ส่วน `onlyoffice_config` มีเมื่อตั้ง `ONLYOFFICE_JWT_SECRET` และไฟล์เป็นตาราง เอกสาร หรือสไลด์
+      operationId: contentViewer
+      parameters:
+        - $ref: "#/components/parameters/Filepath"
+      responses:
+        "200":
+          description: ลิงก์และ config ของ viewer
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ViewerLink"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/FileNotFound"}
+
+  /content-link/{filepath}:
+    get:
+      tags: [ไฟล์อ้างอิง]
+      summary: ไฟล์อ้างอิงผ่านลิงก์ที่ลงนาม
+      description: |
+        ส่งไฟล์ต้นฉบับให้ viewer server เช่น ONLYOFFICE ที่ดาวน์โหลดไฟล์เองและแนบ token ของผู้ใช้ไม่ได้ ไม่ใช้ token แต่ใช้ลายเซ็นของลิงก์จาก `/content-viewer` ลิงก์ผูกกับไฟล์เดียวและหมดอายุตาม `CONTENT_LINK_SECONDS` (300 วินาที) ถ้าใช้ `AUTH_MODE=easyauth` ต้องยกเว้น path นี้ใน auth ของ App Service
+      operationId: contentLink
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Filepath"
+        - name: expires
+          in: query
+          required: true
+          description: เวลาหมดอายุแบบ Unix timestamp
+          schema: {type: integer}
+        - name: signature
+          in: query
+          required: true
+          schema: {type: string}
+      responses:
+        "200": {$ref: "#/components/responses/File"}
+        "404":
+          description: ลิงก์ไม่ถูกต้อง หมดอายุ หรือไม่พบไฟล์
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /tasks:
+    get:
+      tags: [งานตั้งเวลา]
+      summary: รายการงานตั้งเวลาของผู้ใช้
+      operationId: listTasks
+      responses:
+        "200":
+          description: งานของผู้ใช้ ใหม่สุดก่อน
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tasks:
+                    type: array
+                    items: {$ref: "#/components/schemas/Task"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/TasksUnavailable"}
+    post:
+      tags: [งานตั้งเวลา]
+      summary: สร้างงานตั้งเวลา
+      description: |
+        บันทึกคำสั่งงานและรอบเวลา ระบบถามคำสั่งงานในนามผู้สร้างตามรอบ ด้วยสิทธิ์ของผู้สร้าง ณ เวลาที่ทำงาน แล้วส่งผลเข้าแชตของผู้สร้าง (บทสนทนา "งานตั้งเวลา: ชื่องาน" หนึ่งบทสนทนาต่องาน) และเก็บผลไว้ในรอบงานเพื่อส่งออกเป็น Word หรือ Excel
+
+        เมื่อเปิดหน้าทดสอบ ระบบจำค่า `X-Dev-Department` และ `X-Dev-Scope` ตอนสร้างงาน และใช้ค่านั้นทุกรอบ
+      operationId: createTask
+      parameters:
+        - $ref: "#/components/parameters/DevDepartment"
+        - $ref: "#/components/parameters/DevScope"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TaskInput"}
+      responses:
+        "201":
+          description: งานที่สร้าง
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Task"}
+        "400": {$ref: "#/components/responses/TaskInputError"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/TasksUnavailable"}
+        "409":
+          description: มีงานครบตาม `TASK_MAX_PER_USER` แล้ว
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /tasks/schedule-preview:
+    post:
+      tags: [งานตั้งเวลา]
+      summary: ดูรอบถัดไปของรอบเวลา
+      description: สำหรับแผง "รอบถัดไป" ของฟอร์ม ไม่บันทึกอะไร เวลาเป็น Asia/Bangkok
+      operationId: taskSchedulePreview
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                schedule: {$ref: "#/components/schemas/Schedule"}
+                count: {type: integer, minimum: 1, maximum: 20, default: 5}
+      responses:
+        "200":
+          description: รอบถัดไป
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  schedule_text: {type: string, example: "ทุกวันจันทร์ เวลา 08:00 น."}
+                  timezone: {type: string, example: Asia/Bangkok}
+                  next_runs:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        at: {type: string, format: date-time, example: "2026-12-14T01:00:00+00:00"}
+                        text: {type: string, example: "14 ธันวาคม 2569 เวลา 08:00 น."}
+        "400": {$ref: "#/components/responses/TaskInputError"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/TasksUnavailable"}
+
+  /tasks/notifications:
+    get:
+      tags: [งานตั้งเวลา]
+      summary: การแจ้งเตือนของงานตั้งเวลา
+      description: รอบที่ทำงานเสร็จแล้ว (สำเร็จหรือไม่สำเร็จ) ของงานที่เปิดแจ้งเตือน และยังไม่ได้ทำเครื่องหมายว่าอ่านแล้ว ใหม่สุดก่อน สูงสุด 50 รายการ
+      operationId: taskNotifications
+      responses:
+        "200":
+          description: การแจ้งเตือน
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  unread: {type: integer}
+                  notifications:
+                    type: array
+                    items:
+                      allOf:
+                        - {$ref: "#/components/schemas/TaskRun"}
+                        - type: object
+                          properties:
+                            task_name: {type: string}
+                            message: {type: string, example: "สรุปข่าวค่าไฟรายสัปดาห์: ทำงานสำเร็จ"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/TasksUnavailable"}
+
+  /tasks/notifications/read:
+    post:
+      tags: [งานตั้งเวลา]
+      summary: ทำเครื่องหมายว่าอ่านแล้ว
+      operationId: taskNotificationsRead
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                run_ids:
+                  type: array
+                  items: {type: string}
+                  description: ไม่ส่ง หรือส่งรายการว่าง คือทุกรายการที่ยังไม่อ่าน
+      responses:
+        "200":
+          description: จำนวนที่ทำเครื่องหมาย
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  marked: {type: integer}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/TasksUnavailable"}
+
+  /tasks/tick:
+    post:
+      tags: [งานตั้งเวลา]
+      summary: เริ่มงานที่ถึงรอบ (สำหรับตัวตั้งเวลาภายนอก)
+      description: |
+        app ตรวจงานที่ถึงรอบทุก `SCHEDULER_INTERVAL_SECONDS` เองขณะทำงานอยู่ แต่ App Service แบบไม่มี Always On หยุด app เมื่อไม่มีการใช้งาน ตัวตั้งเวลาภายนอกเรียก endpoint นี้เพื่อปลุก app และเริ่มงานที่ถึงรอบได้ ต้องตั้ง `SCHEDULER_TICK_KEY` และส่งค่าเดียวกันใน header `X-Scheduler-Key` ไม่ได้ตั้งค่าจะตอบ 404
+
+        งานที่พลาดหลายรอบระหว่าง app หยุดจะทำงานครั้งเดียว แล้วนัดรอบถัดไปหลังเวลาปัจจุบัน
+      operationId: taskTick
+      security: []
+      parameters:
+        - name: X-Scheduler-Key
+          in: header
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: รอบที่เริ่ม
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  started:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        task_id: {type: string}
+                        run_id: {type: string}
+        "401":
+          description: key ไม่ถูกต้อง
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "404":
+          description: ไม่ได้ตั้ง `SCHEDULER_TICK_KEY`
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /tasks/{task_id}:
+    get:
+      tags: [งานตั้งเวลา]
+      summary: รายละเอียดงาน
+      description: การตั้งค่า บันทึกการทำงาน (audit) รอบถัดไป 3 รอบ และ 10 รอบล่าสุด
+      operationId: getTask
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+      responses:
+        "200":
+          description: งาน
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: "#/components/schemas/Task"}
+                  - type: object
+                    properties:
+                      next_runs:
+                        type: array
+                        description: รอบถัดไป 3 รอบ นับจาก next_run_at (รอบที่ข้ามแล้วจึงไม่อยู่ในรายการ) ว่างเมื่องานพักอยู่
+                        items:
+                          type: object
+                          properties:
+                            at: {type: string, format: date-time}
+                            text: {type: string, example: "21 ธันวาคม 2569 เวลา 08:00 น."}
+                      runs:
+                        type: array
+                        items: {$ref: "#/components/schemas/TaskRun"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/TaskNotFound"}
+    put:
+      tags: [งานตั้งเวลา]
+      summary: แก้ไขการตั้งค่า
+      description: ส่งเฉพาะ field ที่เปลี่ยน field ที่ไม่ส่งคงค่าเดิม `schedule` รวมกับค่าเดิมทีละ field ระบบคำนวณรอบถัดไปใหม่
+      operationId: updateTask
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TaskInput"}
+      responses:
+        "200":
+          description: งานหลังแก้ไข
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Task"}
+        "400": {$ref: "#/components/responses/TaskInputError"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/TaskNotFound"}
+    delete:
+      tags: [งานตั้งเวลา]
+      summary: ลบงาน
+      description: หยุดรันอัตโนมัติทันที งานและผลที่ผ่านมาถูกลบถาวรหลัง `TASK_RETENTION_DAYS` (ค่าเริ่มต้น 90 วัน) บทสนทนาในแชตยังอยู่จนกว่าผู้ใช้จะลบเอง
+      operationId: deleteTask
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+      responses:
+        "200":
+          description: ลบแล้ว
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: ลบงานแล้ว ผลที่ผ่านมาเก็บไว้ 90 วัน}
+                  id: {type: string}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/TaskNotFound"}
+
+  /tasks/{task_id}/pause:
+    post:
+      tags: [งานตั้งเวลา]
+      summary: พักงาน
+      description: ไม่รันอัตโนมัติจนกว่าจะเปิดใช้งาน ยังกดรันตอนนี้ได้
+      operationId: pauseTask
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+      responses:
+        "200":
+          description: งานหลังพัก
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Task"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/TaskNotFound"}
+
+  /tasks/{task_id}/resume:
+    post:
+      tags: [งานตั้งเวลา]
+      summary: เปิดใช้งาน
+      operationId: resumeTask
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+      responses:
+        "200":
+          description: งานหลังเปิดใช้งาน พร้อมรอบถัดไป
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Task"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/TaskNotFound"}
+
+  /tasks/{task_id}/skip:
+    post:
+      tags: [งานตั้งเวลา]
+      summary: ข้ามรอบถัดไป
+      description: ข้ามเฉพาะรอบถัดไปหนึ่งรอบ รอบหลังจากนั้นยังคงเดิม
+      operationId: skipTaskRun
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+      responses:
+        "200":
+          description: งานพร้อมรอบถัดไปใหม่
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Task"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/TaskNotFound"}
+        "409":
+          description: งานไม่ได้เปิดใช้งาน
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+              example: {error: เปิดใช้งานก่อนจึงข้ามรอบได้}
+
+  /tasks/{task_id}/run:
+    post:
+      tags: [งานตั้งเวลา]
+      summary: รันตอนนี้
+      description: เริ่มรอบใหม่นอกรอบเวลา ตอบทันทีด้วยรอบที่สถานะ `running` ผลจะอยู่ในรอบงานและในแชตเมื่อเสร็จ (ปกติไม่เกิน `TASK_RUN_TIMEOUT_SECONDS`) ดูสถานะได้จาก `GET /tasks/{task_id}/runs/{run_id}`
+      operationId: runTaskNow
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+      responses:
+        "202":
+          description: รอบที่เริ่ม
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TaskRun"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/TaskNotFound"}
+        "409":
+          description: รอบก่อนหน้ายังทำงานอยู่
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /tasks/{task_id}/runs:
+    get:
+      tags: [งานตั้งเวลา]
+      summary: ผลที่ผ่านมา
+      operationId: listTaskRuns
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        "200":
+          description: รอบงาน ใหม่สุดก่อน
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  runs:
+                    type: array
+                    items: {$ref: "#/components/schemas/TaskRun"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/TaskNotFound"}
+
+  /tasks/{task_id}/runs/{run_id}:
+    get:
+      tags: [งานตั้งเวลา]
+      summary: ผลของรอบงาน
+      description: คำถามที่ระบบถาม คำตอบ และแหล่งอ้างอิง
+      operationId: getTaskRun
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+        - $ref: "#/components/parameters/RunId"
+      responses:
+        "200":
+          description: รอบงาน
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TaskRunDetail"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/TaskNotFound"}
+
+  /tasks/{task_id}/export:
+    get:
+      tags: [งานตั้งเวลา]
+      summary: รายงานของงาน (คำตอบทุกรอบรวมเป็นไฟล์เดียว)
+      description: |
+        รวมคำตอบของทุกรอบที่สำเร็จ เรียงจากรอบแรกไปรอบล่าสุด ตามรูปแบบที่เลือกตอนสร้างงาน (output excel ได้ Excel ส่วน word และ chat ได้ Word) หน้า UI ใช้ลิงก์ใน `export.url` ของงาน
+        ส่วนหัวมีชื่องาน คำสั่งงาน รอบเวลา จำนวนรอบพร้อมวันที่รอบแรกและรอบล่าสุด และวันที่ส่งออก แต่ละรอบเป็นหนึ่งส่วน หัวข้อ "รอบ N: วันเวลา" (ต่อท้าย "(สั่งรันเอง)" ถ้าสั่งรันเอง) ตามด้วยช่วงข้อมูล คำตอบ และแหล่งอ้างอิงของรอบนั้น
+        Word มีตารางแหล่งอ้างอิงใต้แต่ละรอบ Excel มีชีต "ผลลัพธ์" ที่เรียงทุกรอบ ชีต "รอบ N ตาราง M" ต่อหนึ่งตารางในคำตอบ และชีต "แหล่งอ้างอิง" ที่มีคอลัมน์รอบ เครื่องหมาย [docN] ในแต่ละรอบเปลี่ยนเป็น [N] ตามแหล่งอ้างอิงของรอบนั้น
+      operationId: exportTaskReport
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+      responses:
+        "200": {$ref: "#/components/responses/ExportFile"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/TaskNotFound"}
+        "409":
+          description: งานนี้ยังไม่มีรอบที่ทำงานสำเร็จ
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /tasks/{task_id}/runs/{run_id}/export:
+    get:
+      tags: [งานตั้งเวลา]
+      summary: ส่งออกผลของรอบงานเป็น Word หรือ Excel
+      description: |
+        Word มีชื่องาน คำสั่งงาน วันที่ทำงาน ช่วงข้อมูล คำตอบ และตารางแหล่งอ้างอิง Excel มีชีต "ผลลัพธ์" ชีต "ตาราง N" ต่อหนึ่งตารางในคำตอบ (ตัวเลขเป็นตัวเลข หัวตารางตรึงไว้และมีตัวกรอง) และชีต "แหล่งอ้างอิง" เครื่องหมาย [docN] ในคำตอบเปลี่ยนเป็น [N] ตามลำดับแหล่งอ้างอิง
+      operationId: exportTaskRun
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+        - $ref: "#/components/parameters/RunId"
+        - $ref: "#/components/parameters/ExportFormat"
+      responses:
+        "200": {$ref: "#/components/responses/ExportFile"}
+        "400":
+          description: format ไม่ใช่ docx หรือ xlsx
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/TaskNotFound"}
+        "409":
+          description: รอบนี้ยังไม่เสร็จหรือไม่สำเร็จ
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /dev:
+    get:
+      tags: [หน้าทดสอบ]
+      summary: หน้าทดสอบ
+      description: หน้าเว็บสำหรับทดสอบถามตอบ citation feedback และประวัติแชท
+      operationId: devUi
+      security: []
+      responses:
+        "200":
+          description: หน้า HTML
+          content:
+            text/html:
+              schema: {type: string}
+        "404":
+          description: build นี้ไม่มีโฟลเดอร์ devui
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /dev/access:
+    get:
+      tags: [หน้าทดสอบ]
+      summary: หน่วยงานและ scope ที่หน้าทดสอบสลับได้
+      description: บอกหน่วยงานและ scope ที่ผู้ใช้เห็นตามตัวตนหรือตาม `X-Dev-Department` พร้อมรายการหน่วยงานทั้งหมดและ scope ของแต่ละหน่วยงานใน UC นี้ รายการ `visible_scopes` ไม่ถูกจำกัดด้วย `X-Dev-Scope` เพื่อให้หน้าทดสอบแสดงตัวเลือกได้ครบ
+      operationId: devAccess
+      parameters:
+        - $ref: "#/components/parameters/DevDepartment"
+        - $ref: "#/components/parameters/DevScope"
+      responses:
+        "200":
+          description: หน่วยงานและ scope
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  uc: {type: string, example: UC-01}
+                  department: {type: string, nullable: true, example: บญญ}
+                  department_code: {type: string, nullable: true, example: "2020"}
+                  visible_scopes:
+                    type: array
+                    items: {type: string}
+                    example: [UC-01-1, UC-01-2]
+                  scope: {type: string, nullable: true, description: ค่า X-Dev-Scope ที่ส่งมา}
+                  departments:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        dept_code: {type: string, example: บญญ}
+                        code: {type: string, description: ค่าที่ส่งใน X-Dev-Department, example: "2020"}
+                        scopes:
+                          type: array
+                          items: {type: string}
+        "400":
+          description: header มีอักขระอื่นนอกจากตัวอักษร ตัวเลข และขีด
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+
+  /docs:
+    get:
+      tags: [หน้าทดสอบ]
+      summary: หน้า Swagger UI ของเอกสารนี้
+      operationId: apiDocs
+      security: []
+      responses:
+        "200":
+          description: หน้า HTML
+          content:
+            text/html:
+              schema: {type: string}
+        "404":
+          description: build นี้ไม่มีหน้า Swagger UI
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /openapi.yaml:
+    get:
+      tags: [หน้าทดสอบ]
+      summary: เอกสาร OpenAPI นี้
+      operationId: openapiSpec
+      security: []
+      responses:
+        "200":
+          description: OpenAPI 3.0 แบบ YAML
+          content:
+            application/yaml:
+              schema: {type: string}
+        "404":
+          description: build นี้ไม่มีไฟล์ docs/openapi.yaml
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "`AUTH_MODE=entra` access token ของ app registration ของ BFF"
+    accessToken:
+      type: apiKey
+      in: header
+      name: Access_Token
+      description: "`AUTH_MODE=jwt` token HS256 แบบ be-ptt-abdul"
+
+  parameters:
+    Filepath:
+      name: filepath
+      in: path
+      required: true
+      description: ค่า filepath ของ citation เช่น `บรญ/UC01/UC01-2/Input/common-kb/TFRS16.pdf`
+      schema: {type: string}
+    DevDepartment:
+      name: X-Dev-Department
+      in: header
+      required: false
+      description: รหัสหน่วยงานแบบ PIS หรือ code_prefix ของหน่วยงาน เช่น `2020` คือ บญญ ใช้ได้เมื่อเปิดหน้าทดสอบเท่านั้น
+      schema: {type: string, pattern: "^[A-Za-z0-9-]{1,32}$"}
+    DevScope:
+      name: X-Dev-Scope
+      in: header
+      required: false
+      description: จำกัดให้เห็น scope เดียว เช่น `UC-01-2` ถ้าหน่วยงานไม่เห็น scope นั้น API ถามตอบจะได้ 403 ใช้ได้เมื่อเปิดหน้าทดสอบเท่านั้น
+      schema: {type: string, pattern: "^[A-Za-z0-9-]{1,32}$"}
+
+    TaskId:
+      name: task_id
+      in: path
+      required: true
+      schema: {type: string, example: TSK-1A2B3C4D5E}
+    RunId:
+      name: run_id
+      in: path
+      required: true
+      schema: {type: string, example: TR-9F8E7D6C5B}
+    ExportFormat:
+      name: format
+      in: query
+      required: false
+      description: "`docx` = Word, `xlsx` = Excel"
+      schema: {type: string, enum: [docx, xlsx], default: docx}
+
+  responses:
+    BadRequest:
+      description: ไม่มีข้อความ role user เป็นข้อความสุดท้าย
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+          example: {error: No user message found}
+    Unauthorized:
+      description: ไม่มีตัวตน หรือ token ไม่ถูกต้อง
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Forbidden:
+      description: หน่วยงานของผู้ใช้ไม่มี scope ใน UC นี้
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+          example: {error: คุณยังไม่มีสิทธิ์ใช้งานข้อมูลในระบบนี้}
+    HistoryNotFound:
+      description: ไม่ได้ตั้งค่าประวัติแชท หรือไม่พบบทสนทนาหรือข้อความ
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    ConversationNotFound:
+      description: ไม่พบบทสนทนา หรือไม่ได้ตั้งค่าประวัติแชท
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+          example: {error: Conversation not found}
+    MissingConversationId:
+      description: ไม่มี conversation_id
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+          example: {error: conversation_id is required}
+    FileNotFound:
+      description: ไม่พบไฟล์ ไม่มีสิทธิ์ หรือไม่ได้ตั้งค่าการเปิดไฟล์ ตอบแบบเดียวกันเพื่อไม่บอกว่าไฟล์มีอยู่จริง
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    File:
+      description: ไฟล์แบบ stream ชนิดตามนามสกุลไฟล์
+      content:
+        application/octet-stream:
+          schema: {type: string, format: binary}
+
+    TasksUnavailable:
+      description: ไม่ได้ตั้งค่าประวัติแชท (Cosmos DB) ซึ่งงานตั้งเวลาใช้เก็บข้อมูล
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    TaskNotFound:
+      description: ไม่พบงานหรือรอบงาน หรือเป็นของผู้ใช้อื่น
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+          example: {error: ไม่พบงานตั้งเวลานี้}
+    TaskInputError:
+      description: ข้อมูลในฟอร์มไม่ถูกต้อง แยกตาม field
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: {type: string, example: ข้อมูลไม่ถูกต้อง 1 รายการ}
+              errors:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    field: {type: string, example: instruction}
+                    message: {type: string, example: "กรอกคำสั่งงานอย่างน้อย 10 ตัวอักษร (ไม่เกิน 4,000 ตัวอักษร)"}
+                    detail: {type: string}
+    ExportFile:
+      description: ไฟล์ที่ดาวน์โหลด ชื่อไฟล์อยู่ใน `Content-Disposition` (ชื่องานหรือชื่อบทสนทนา ตามด้วยวันที่)
+      content:
+        application/vnd.openxmlformats-officedocument.wordprocessingml.document:
+          schema: {type: string, format: binary}
+        application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+          schema: {type: string, format: binary}
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: {type: string}
+    Message:
+      type: object
+      properties:
+        message: {type: string}
+    ConversationId:
+      type: object
+      required: [conversation_id]
+      properties:
+        conversation_id: {type: string}
+    ChatMessage:
+      type: object
+      required: [role, content]
+      properties:
+        role:
+          type: string
+          enum: [user, assistant, tool]
+        content: {type: string}
+        id:
+          type: string
+          description: ใช้กับ `/history/update` เป็น id ของข้อความ assistant
+    ChatRequest:
+      type: object
+      required: [messages]
+      properties:
+        messages:
+          type: array
+          description: ข้อความสุดท้ายต้องเป็น role user
+          items: {$ref: "#/components/schemas/ChatMessage"}
+        history_metadata:
+          type: object
+          description: ส่งกลับใน response ตามเดิม
+    GenerateRequest:
+      type: object
+      required: [messages]
+      properties:
+        messages:
+          type: array
+          description: ข้อความสุดท้ายต้องเป็น role user
+          items: {$ref: "#/components/schemas/ChatMessage"}
+        conversation_id:
+          type: string
+          description: ไม่ส่งเมื่อเริ่มบทสนทนาใหม่
+    ChatResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          description: message id ของคำตอบ
+        model:
+          type: string
+          description: deployment ที่เขียนคำตอบ
+        created:
+          type: integer
+          description: Unix timestamp
+        object:
+          type: string
+          example: chat.completion
+        choices:
+          type: array
+          items:
+            type: object
+            properties:
+              messages:
+                type: array
+                description: |
+                  ข้อความ role tool ก่อน มี content เป็น JSON string รูปแบบ `{"citations": [Citation]}` แล้วตามด้วยข้อความ role assistant ที่เป็นคำตอบ อ้างอิงในคำตอบเขียนเป็น [doc1], [doc2] ตามลำดับ citation
+                items:
+                  type: object
+                  properties:
+                    role:
+                      type: string
+                      enum: [tool, assistant]
+                    content: {type: string}
+        history_metadata:
+          type: object
+          properties:
+            conversation_id: {type: string}
+            title: {type: string}
+            date: {type: string}
+        agent:
+          type: object
+          properties:
+            intent:
+              type: string
+              enum: [knowledge, analytical, external, general, chitchat, unclear, out_of_scope]
+            skills:
+              type: array
+              items: {type: string}
+            fallback:
+              type: boolean
+              description: true เมื่อหลักฐานไม่พอตอบ สร้างคำตอบไม่สำเร็จ หรือระบบถามกลับให้ผู้ใช้ระบุคำถามเพิ่ม
+    Citation:
+      type: object
+      description: อยู่ใน content ของข้อความ role tool
+      properties:
+        content: {type: string, description: เนื้อหาส่วนที่ใช้ตอบ}
+        title: {type: string}
+        url: {type: string}
+        filepath: {type: string, description: ใช้เปิดไฟล์ผ่าน `/content` และ `/content-viewer`}
+        chunk_id: {type: string}
+        page: {type: string, nullable: true}
+        sheet: {type: string, nullable: true}
+        cell: {type: string, nullable: true}
+        source_type:
+          type: string
+          enum: [document, sql, external]
+    ActivityItem:
+      type: object
+      description: รูปแบบเดียวกับรายการกิจกรรมในต้นแบบหน้าแรก (id, uc, title, user, ref, at, status, href) และมีข้อความภาษาไทยสำหรับแสดงผล
+      properties:
+        id: {type: string, example: "run:TR-9F8E7D6C5B"}
+        uc: {type: string, example: UC01, description: รหัสส่วนงานแบบที่หน้าแรกใช้กรอง (UC_CODE ไม่มีขีด)}
+        type: {type: string, enum: [chat, task_run, task]}
+        title:
+          type: object
+          properties:
+            th: {type: string, example: "งานตั้งเวลา สรุปข่าวค่าไฟรายสัปดาห์ ทำงานสำเร็จ"}
+            en: {type: string, example: "Scheduled task สรุปข่าวค่าไฟรายสัปดาห์ completed"}
+        user: {type: string, description: ชื่อผู้ทำ หรือ "ระบบ" เมื่อระบบทำตามรอบเวลา, example: ระบบ}
+        ref: {type: string, description: รหัสอ้างอิง id ของบทสนทนา รอบงาน (TR-) หรืองาน (TSK-), example: TR-9F8E7D6C5B}
+        at: {type: string, format: date-time, example: "2026-12-14T01:00:12Z"}
+        at_text: {type: string, example: "14 ธันวาคม 2569 เวลา 08:00 น."}
+        status: {type: string, enum: [success, review, general]}
+        status_text: {type: string, enum: [สำเร็จ, ต้องตรวจสอบ, กิจกรรมทั่วไป]}
+        href:
+          type: string
+          description: route ของหน้าเว็บตามต้นแบบ แชทเป็น #/knowledge/chat/{id} งานเป็น #/knowledge/tasks/{task_id} (รอบงานไม่มีหน้าของตัวเอง จึงไปที่งาน)
+          example: "#/knowledge/tasks/TSK-1A2B3C4D5E"
+        conversation_id: {type: string, nullable: true, description: บทสนทนาที่เปิดด้วย POST /history/read ได้}
+        task_id: {type: string}
+        run_id: {type: string}
+        detail: {type: string, description: รายละเอียดเพิ่ม เช่น เหตุผลที่รอบไม่สำเร็จ หรือวันที่ของรอบที่ข้าม}
+    Conversation:
+      type: object
+      properties:
+        id: {type: string}
+        title: {type: string}
+        createdAt: {type: string}
+        updatedAt: {type: string}
+        userId: {type: string}
+        type: {type: string, example: conversation}
+        pinned: {type: boolean, description: มีเฉพาะบทสนทนาที่ปักหมุด (true) ไม่มีช่องนี้แปลว่าไม่ได้ปักหมุด}
+        pinnedAt: {type: string, format: date-time, description: เวลาที่ปักหมุด}
+        task_id:
+          type: string
+          description: >-
+            มีเฉพาะบทสนทนาของงานตั้งเวลา (หนึ่งบทสนทนาต่องาน แต่ละรอบเป็นคำถามและคำตอบหนึ่งคู่)
+            บทสนทนาที่สร้างก่อนมีช่องนี้จะได้ task_id ตอนรันรอบถัดไป ระหว่างนั้นจับคู่กับ chat_conversation_id ของงานได้
+          example: TSK-250923E55E
+    StoredMessage:
+      type: object
+      properties:
+        id: {type: string}
+        role:
+          type: string
+          enum: [user, assistant, tool]
+        content: {type: string}
+        createdAt: {type: string}
+        feedback: {type: string, nullable: true}
+    ViewerLink:
+      type: object
+      properties:
+        title: {type: string, description: ชื่อไฟล์}
+        file_type: {type: string, description: นามสกุลไฟล์}
+        content_type: {type: string}
+        url: {type: string, description: ลิงก์ `/content-link` ที่ลงนามแล้ว}
+        expires: {type: integer, description: เวลาหมดอายุแบบ Unix timestamp}
+        key: {type: string, description: key ของไฟล์สำหรับ Document Server เปลี่ยนเมื่อไฟล์ถูกแทนที่}
+        document_type:
+          type: string
+          nullable: true
+          enum: [word, cell, slide, null]
+        onlyoffice_url: {type: string, nullable: true}
+        onlyoffice_config:
+          type: object
+          nullable: true
+          description: ส่งให้ `new DocsAPI.DocEditor(...)` ได้ทันที
+    Schedule:
+      type: object
+      description: รอบเวลา เวลาเป็น Asia/Bangkok ค่าเริ่มต้นคือทุกวันจันทร์ 08:00 น.
+      properties:
+        frequency:
+          type: string
+          enum: [daily, weekly, every_n_days, monthly, quarterly]
+          default: weekly
+          description: รายวัน รายสัปดาห์ ทุก N วัน รายเดือน รายไตรมาส (เดือน ม.ค. เม.ย. ก.ค. ต.ค. คือเดือนหลังปิดไตรมาส)
+        time: {type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", default: "08:00"}
+        weekdays:
+          type: array
+          items: {type: integer, minimum: 0, maximum: 6}
+          default: [0]
+          description: weekly เท่านั้น 0 = จันทร์ ถึง 6 = อาทิตย์
+        interval_days: {type: integer, minimum: 1, maximum: 365, default: 1, description: every_n_days เท่านั้น}
+        day:
+          type: string
+          default: "1"
+          description: monthly และ quarterly วันที่ "1" ถึง "31" (เดือนที่สั้นกว่าใช้วันสุดท้าย) หรือ "last"
+        start_date: {type: string, format: date, nullable: true, description: ไม่รันก่อนวันนี้ และเป็นวันแรกของ every_n_days (ไม่ส่งคือวันที่สร้างงาน)}
+        holiday:
+          type: string
+          enum: [skip, none]
+          default: none
+          description: skip = รอบที่ตรงเสาร์ อาทิตย์ หรือวันหยุดใน `TASK_HOLIDAYS_PATH` เลื่อนไปวันทำการถัดไป
+    TaskInput:
+      type: object
+      required: [name, instruction]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100, example: สรุปข่าวค่าไฟรายสัปดาห์}
+        instruction:
+          type: string
+          minLength: 10
+          maxLength: 4000
+          description: คำสั่งงาน ระบบถามข้อความนี้ทุกรอบ พร้อมวันที่ของรอบ
+          example: สรุปมติภาครัฐและข่าวที่เกี่ยวข้องกับค่าไฟฟ้าและก๊าซในช่วง 7 วันที่ผ่านมา และแจ้งถ้าไม่มีข่าวใหม่
+        schedule: {$ref: "#/components/schemas/Schedule"}
+        document_scope:
+          type: string
+          enum: [all, changed, selected]
+          default: changed
+          description: all = ทั้งคลังความรู้ตามสิทธิ์ changed = เรื่องที่เพิ่มหรือเปลี่ยนในช่วงหนึ่งรอบของความถี่ เช่น 7 วันสำหรับรายสัปดาห์ หรือตั้งแต่รอบที่สำเร็จล่าสุดถ้านานกว่านั้น (ระบบบอกช่วงวันที่ในคำถาม เพราะ index ไม่มีวันที่แก้ไขให้กรอง) selected = เฉพาะเอกสารใน documents
+        documents:
+          type: array
+          maxItems: 50
+          items: {type: string}
+          description: filepath ของเอกสารใน index ใช้เมื่อ document_scope เป็น selected
+        output:
+          type: string
+          enum: [chat, word, excel]
+          default: chat
+          description: >-
+            รูปแบบผลลัพธ์ที่เลือกตอนสร้างงาน (ข้อความในแชต, Word, Excel) คำตอบทุกรอบอยู่ในแชตเสมอ
+            รายงานของงาน (GET /tasks/{task_id}/export) เป็น Excel เมื่อเลือก excel นอกนั้นเป็น Word
+            และ excel ขอให้คำตอบสรุปรายการเป็นตารางด้วย
+        notify: {type: boolean, default: true, description: แสดงใน `/tasks/notifications` เมื่อทำงานเสร็จหรือไม่สำเร็จ}
+    Task:
+      allOf:
+        - {$ref: "#/components/schemas/TaskInput"}
+        - type: object
+          properties:
+            id: {type: string, example: TSK-1A2B3C4D5E}
+            userId: {type: string}
+            status: {type: string, enum: [active, paused], description: active = ใช้งาน paused = พักแล้ว}
+            schedule_text: {type: string, example: "ทุกวันจันทร์ เวลา 08:00 น."}
+            next_run_at: {type: string, format: date-time, nullable: true}
+            next_run_text: {type: string, example: "14 ธันวาคม 2569 เวลา 08:00 น."}
+            last_run:
+              type: object
+              nullable: true
+              properties:
+                id: {type: string}
+                at: {type: string, format: date-time}
+                ok: {type: boolean}
+                reason: {type: string, nullable: true, enum: [forbidden, timeout, interrupted, error]}
+            last_success_at: {type: string, format: date-time}
+            chat_conversation_id: {type: string, nullable: true, description: บทสนทนาในแชตที่เก็บผลทุกรอบ}
+            export:
+              type: object
+              description: รายงานของงานตามรูปแบบที่เลือก
+              properties:
+                format: {type: string, enum: [docx, xlsx]}
+                url: {type: string, example: "/tasks/TSK-1A2B3C4D5E/export"}
+            audit:
+              type: array
+              description: บันทึกการทำงาน (เฉพาะรายละเอียดงาน) 50 รายการล่าสุด
+              items:
+                type: object
+                properties:
+                  at: {type: string, format: date-time}
+                  actor: {type: string}
+                  action: {type: string, example: แก้ไขการตั้งค่า}
+                  detail: {type: string}
+            createdAt: {type: string, format: date-time}
+            updatedAt: {type: string, format: date-time}
+    TaskRun:
+      type: object
+      properties:
+        id: {type: string, example: TR-9F8E7D6C5B}
+        task_id: {type: string}
+        trigger: {type: string, enum: [schedule, manual]}
+        status: {type: string, enum: [running, succeeded, failed]}
+        scheduled_for: {type: string, format: date-time, nullable: true}
+        started_at: {type: string, format: date-time}
+        started_text: {type: string, example: "14 ธันวาคม 2569 เวลา 08:00 น."}
+        finished_at: {type: string, format: date-time}
+        reason: {type: string, enum: [forbidden, timeout, interrupted, error]}
+        error: {type: string, example: ไม่มีสิทธิ์ใช้ข้อมูลในระบบนี้ จึงทำงานรอบนี้ไม่ได้}
+        period_start: {type: string, format: date-time, nullable: true}
+        period_end: {type: string, format: date-time}
+        output: {type: string, enum: [chat, word, excel], description: รูปแบบผลลัพธ์ของงานตอนที่รอบนี้ทำงาน}
+        chat_conversation_id: {type: string}
+        chat_message_id: {type: string, description: id ของคำตอบในแชต}
+        read: {type: boolean}
+        downloads:
+          type: object
+          description: มีเมื่อสำเร็จ
+          properties:
+            docx: {type: string, example: "/tasks/TSK-1A2B3C4D5E/runs/TR-9F8E7D6C5B/export?format=docx"}
+            xlsx: {type: string}
+    TaskRunDetail:
+      allOf:
+        - {$ref: "#/components/schemas/TaskRun"}
+        - type: object
+          properties:
+            question: {type: string, description: คำถามที่ระบบถาม (คำสั่งงานพร้อมวันที่ของรอบ)}
+            answer: {type: string}
+            citations:
+              type: array
+              items: {$ref: "#/components/schemas/Citation"}
+            intent: {type: string}
+            fallback: {type: boolean}

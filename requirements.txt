@@ -1,0 +1,18 @@
+# Runtime dependencies (Python 3.13+)
+semantic-kernel[mcp]==1.47.0
+openai==3.62.2  # the knowledge agent calls the Responses API directly (Azure routing of /responses)
+quart==0.23.1
+quart-cors==0.8.0
+azure-identity==1.27.1
+azure-search-documents==12.1.0
+azure-storage-blob==12.31.1
+azure-cosmos==4.17.1
+mssql-python==1.19.0
+duckdb==2.0.1  # analytical backend "tables": Parquet tables of the processed store
+httpx==0.29.0
+defusedxml==0.7.1  # RSS and Atom feeds and Word attachments of the external websites
+pydantic-settings==2.16.3
+python-dotenv==1.2.4
+pyjwt[crypto]==2.15.1
+gunicorn==27.0.1
+uvicorn==0.55.0

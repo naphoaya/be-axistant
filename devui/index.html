@@ -1,0 +1,1410 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AXISTant Test Console</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --line: #dfe3e8; --text: #1d2430; --muted: #5f6b7a;
+    --accent: #0b5cad; --accent-soft: #e6f0fa; --user: #eef3f8; --danger: #b42318; --danger-soft: #fdecea;
+    --ok: #1a7f37; --code: #f1f3f5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12161c; --panel: #1a2029; --line: #2c3542; --text: #e4e8ee; --muted: #9aa5b4;
+      --accent: #5aa2f0; --accent-soft: #1d3150; --user: #222b37; --danger: #f2797a; --danger-soft: #3a1f22;
+      --ok: #4cc276; --code: #232b36;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 14px/1.6 "Segoe UI", "Noto Sans Thai", "Leelawadee UI", system-ui, sans-serif;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  .app { display: grid; grid-template-columns: 280px minmax(0, 1fr) 380px; height: 100vh; }
+  aside, .detail { background: var(--panel); overflow-y: auto; padding: 16px; }
+  aside { border-right: 1px solid var(--line); }
+  .detail { border-left: 1px solid var(--line); }
+  h1 { font-size: 16px; margin: 0 0 4px; }
+  h2 { font-size: 13px; margin: 20px 0 8px; color: var(--muted); font-weight: 600; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  input[type=text], input[type=time], input[type=number], input[type=date], select, textarea {
+    width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg);
+  }
+  textarea { resize: vertical; }
+  .btn {
+    border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 6px 12px; cursor: pointer;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.small { padding: 2px 8px; font-size: 12px; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .check { display: flex; gap: 6px; align-items: center; margin-top: 10px; font-size: 13px; }
+  .status { font-size: 12px; color: var(--muted); }
+  .status.ok { color: var(--ok); }
+  .status.err { color: var(--danger); }
+  .history { list-style: none; padding: 0; margin: 8px 0 0; }
+  .history li {
+    display: flex; gap: 6px; align-items: center; padding: 6px 8px; border-radius: 6px; cursor: pointer;
+  }
+  .history li:hover, .history li.active { background: var(--accent-soft); }
+  .history li.group { font-size: 11px; color: var(--muted); cursor: default; padding: 8px 8px 2px; }
+  .history li.group:hover { background: none; }
+  .history .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .history .date { font-size: 11px; color: var(--muted); }
+  .history .tag { font-size: 11px; white-space: nowrap; }
+  .tag.new { border-color: var(--accent); color: var(--accent); }
+  .taskbar { border-bottom: 1px solid var(--line); background: var(--panel); padding: 10px 24px; }
+  .taskbar .head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+  .taskbar .name { font-weight: 600; }
+  .taskbar .row { flex-wrap: wrap; margin-top: 6px; }
+  .taskbar pre { max-height: 160px; overflow-y: auto; margin: 4px 0 0; font-size: 13px; }
+  .weekdays { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  .weekdays label { display: flex; gap: 4px; align-items: center; margin: 0; color: var(--text); font-size: 13px; }
+  .preview { margin: 4px 0 0; padding-left: 20px; font-size: 13px; }
+  .errors { color: var(--danger); font-size: 13px; margin: 8px 0 0; padding-left: 20px; }
+  .errors:empty { display: none; }
+
+  main { display: flex; flex-direction: column; min-height: 0; }
+  .messages { flex: 1; overflow-y: auto; padding: 20px 24px; }
+  .empty { color: var(--muted); max-width: 560px; margin: 40px auto; }
+  .samples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .msg { max-width: 860px; margin: 0 auto 16px; padding: 12px 16px; border-radius: 10px; }
+  .msg.user { background: var(--user); white-space: pre-wrap; }
+  .msg.assistant { background: var(--panel); border: 1px solid var(--line); }
+  .msg.assistant.selected { border-color: var(--accent); }
+  .msg.error { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
+  .msg .meta { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
+  .tag { border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
+  .tag.warn { border-color: var(--danger); color: var(--danger); }
+  .tag.ok { border-color: var(--ok); color: var(--ok); }
+  .activity { max-width: 860px; margin: 0 auto 24px; }
+  .activity .head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; justify-content: space-between; }
+  .activity h2 { font-size: 15px; margin: 0; }
+  .activity .row { flex-wrap: wrap; margin: 8px 0; }
+  .activity input[type=search] { flex: 1; min-width: 200px; }
+  .activity select { width: auto; }
+  .activity table { width: 100%; }
+  .activity td a { color: var(--text); text-decoration: none; font-weight: 600; }
+  .activity td a:hover { color: var(--accent); }
+  .activity .nowrap { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .msg p { margin: 0 0 8px; }
+  .msg p:last-child { margin-bottom: 0; }
+  .msg ul, .msg ol { margin: 0 0 8px; padding-left: 22px; }
+  .msg h3, .msg h4, .msg h5, .msg h6 { margin: 12px 0 6px; font-size: 14px; }
+  code { background: var(--code); padding: 1px 4px; border-radius: 4px; font-family: Consolas, monospace; font-size: 13px; }
+  pre { background: var(--code); padding: 10px; border-radius: 6px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
+  pre code { background: none; padding: 0; }
+  .table-wrap { overflow-x: auto; margin: 0 0 8px; }
+  table { border-collapse: collapse; font-size: 13px; }
+  th, td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+  th { background: var(--code); }
+  a.cite {
+    display: inline-block; min-width: 18px; padding: 0 4px; margin: 0 1px; border-radius: 4px; text-align: center;
+    background: var(--accent-soft); color: var(--accent); font-size: 11px; line-height: 16px; vertical-align: super; text-decoration: none;
+  }
+  .composer { border-top: 1px solid var(--line); background: var(--panel); padding: 12px 24px; }
+  .composer .row { max-width: 860px; margin: 0 auto; align-items: flex-end; }
+  .composer textarea { min-height: 44px; max-height: 200px; }
+  .pending { color: var(--muted); }
+
+  .cite-item { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+  .cite-item.focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .cite-item .head { display: flex; gap: 8px; align-items: baseline; }
+  .cite-item .num { color: var(--accent); font-weight: 600; }
+  .cite-item .name { font-weight: 600; word-break: break-word; }
+  .cite-item .loc { font-size: 12px; color: var(--muted); word-break: break-all; margin: 4px 0 6px; }
+  .cite-item pre { max-height: 260px; overflow-y: auto; font-size: 12px; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+  .kv { font-size: 13px; }
+  .kv div { display: flex; gap: 8px; }
+  .kv span:first-child { color: var(--muted); min-width: 70px; }
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg);
+    padding: 8px 14px; border-radius: 6px; font-size: 13px; display: none; max-width: 90vw;
+  }
+
+  .viewer { position: fixed; inset: 0; z-index: 20; display: none; flex-direction: column; background: var(--panel); }
+  .viewer.open { display: flex; }
+  .viewer header { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+  .viewer header .name { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .viewer .frame { flex: 1; min-height: 0; }
+
+  @media (max-width: 1100px) {
+    .app { grid-template-columns: 240px minmax(0, 1fr); }
+    .detail { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); }
+    .app { height: auto; min-height: 100vh; }
+    main { min-height: 70vh; }
+  }
+  @media (max-width: 700px) {
+    .app { grid-template-columns: 1fr; }
+    aside { border-right: 0; border-bottom: 1px solid var(--line); }
+    .messages, .composer { padding-left: 16px; padding-right: 16px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <h1>AXISTant Test Console</h1>
+    <div id="status" class="status">ยังไม่ได้เชื่อมต่อ</div>
+    <div id="me" class="status" title="GET /me"></div>
+
+    <h2>การเชื่อมต่อ</h2>
+    <label for="base">Backend URL</label>
+    <input type="text" id="base" placeholder="เว้นว่างเพื่อใช้ server เดียวกับหน้านี้">
+    <label for="authMode">การส่งตัวตน</label>
+    <select id="authMode">
+      <option value="none">ไม่ส่ง (AUTH_MODE=none)</option>
+      <option value="bearer">Authorization: Bearer (entra)</option>
+      <option value="access">Access_Token (jwt แบบเดิม)</option>
+    </select>
+    <label for="token">Token</label>
+    <textarea id="token" rows="3" placeholder="วาง token ที่นี่ (เก็บไว้เฉพาะแท็บนี้)"></textarea>
+    <div class="row" style="margin-top:10px">
+      <button class="btn" id="connect">ตรวจสอบการเชื่อมต่อ</button>
+    </div>
+    <label class="check"><input type="checkbox" id="saveHistory" checked> บันทึกประวัติแชท</label>
+    <div id="historyNote" class="status"></div>
+
+    <h2>มุมมองผู้ใช้</h2>
+    <label for="devDept">แผนก</label>
+    <select id="devDept"><option value="">ตามตัวตนที่ส่ง</option></select>
+    <label for="devScope">Scope</label>
+    <select id="devScope"><option value="">ทุก scope ที่แผนกเห็น</option></select>
+    <div id="accessNote" class="status"></div>
+
+    <h2>ประวัติแชท</h2>
+    <div class="row">
+      <button class="btn small" id="newChat">แชทใหม่</button>
+      <button class="btn small" id="reloadHistory">โหลดใหม่</button>
+    </div>
+    <input type="text" id="historyQ" placeholder="ค้นหาบทสนทนา" style="margin-top:8px">
+    <div id="historyCount" class="status"></div>
+    <ul id="history" class="history"></ul>
+
+    <h2>งานตั้งเวลา <span id="taskUnread" class="tag new" hidden></span></h2>
+    <div class="row">
+      <button class="btn small" id="newTask">สร้างงาน</button>
+      <button class="btn small" id="reloadTasks">โหลดใหม่</button>
+    </div>
+    <div id="tasksNote" class="status"></div>
+    <ul id="tasks" class="history"></ul>
+  </aside>
+
+  <main>
+    <div id="taskbar" class="taskbar" hidden></div>
+    <div id="messages" class="messages"></div>
+    <div class="composer">
+      <div class="row">
+        <textarea id="input" rows="2" placeholder="พิมพ์คำถาม กด Enter เพื่อส่ง (Shift+Enter ขึ้นบรรทัดใหม่)"></textarea>
+        <button class="btn primary" id="send">ส่ง</button>
+      </div>
+    </div>
+  </main>
+
+  <section class="detail" id="detail"></section>
+</div>
+<div class="toast" id="toast"></div>
+<div class="viewer" id="viewer">
+  <header><span class="name" id="viewerName"></span><button class="btn small" id="viewerClose">ปิด</button></header>
+  <div class="frame" id="viewerFrame"></div>
+</div>
+
+<script>
+(() => {
+  const $ = (sel) => document.querySelector(sel);
+  const SAMPLES = [
+    "ระเบียบการเบิกค่าเดินทางไปต่างประเทศมีเงื่อนไขอะไรบ้าง",
+    "TFRS 16 กำหนดการบันทึกสัญญาเช่าอย่างไร",
+    "ยอดคงค้างรายคู่ค้าเดือนล่าสุดเป็นเท่าไร",
+    "ข่าวราคาน้ำมันดิบล่าสุด",
+    "สวัสดี",
+  ];
+  const SOURCE_LABEL = { document: "เอกสาร", sql: "ข้อมูลตัวเลข (SQL)", external: "แหล่งภายนอก" };
+  const INLINE_TYPES = ["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "text/plain"];
+  // Opened with ONLYOFFICE through /content-viewer when the backend has it set up
+  const VIEWER_EXT = /\.(xlsx|xlsm|xls|xlsb|ods|csv|docx|doc|odt|rtf|pptx|ppt|odp)$/i;
+  const INPUT_PLACEHOLDER = "พิมพ์คำถาม กด Enter เพื่อส่ง (Shift+Enter ขึ้นบรรทัดใหม่)";
+  const TASK_STATUS = { active: "เปิดใช้งาน", paused: "พักไว้" };
+  const RUN_STATUS = { succeeded: "สำเร็จ", failed: "ไม่สำเร็จ", running: "ยังไม่จบ" };
+  const FREQUENCIES = [
+    ["daily", "ทุกวัน"], ["weekly", "ทุกสัปดาห์"], ["every_n_days", "ทุก n วัน"],
+    ["monthly", "ทุกเดือน"], ["quarterly", "ทุกไตรมาส (ม.ค. เม.ย. ก.ค. ต.ค.)"],
+  ];
+  const WEEKDAYS = ["จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส.", "อา."];  // 0 = Monday, as the backend counts
+  const DOC_SCOPES = [["changed", "เฉพาะเรื่องที่เพิ่มหรือเปลี่ยนในรอบนั้น"], ["all", "ทุกเอกสาร"], ["selected", "เฉพาะเอกสารที่ระบุ"]];
+  // Every run's answer is in the chat; Export gives Excel for excel and Word for the other two
+  const OUTPUTS = [["chat", "ข้อความในแชต"], ["word", "Word"], ["excel", "Excel (สรุปตัวเลขเป็นตาราง)"]];
+  const FORMAT_LABEL = { docx: "Word", xlsx: "Excel" };
+  const RUN_WAIT_MS = 35 * 60 * 1000;  // longer than TASK_RUN_TIMEOUT_SECONDS can be set
+
+  const state = {
+    messages: [],        // {id, role, content, citations, agent, elapsed, raw, saved, error, feedback}
+    conversationId: null,
+    historyOk: false,
+    busy: false,
+    selected: -1,
+    focusCite: 0,
+    access: null,        // GET /dev/access: the departments and scopes this tab can test as
+    readOnly: false,     // a scheduled task's conversation: its questions come from the schedule
+    tasks: [],           // GET /tasks
+    tasksOk: false,
+    orphans: [],         // conversations of deleted tasks (GET /history/list?kind=task)
+    unread: {},          // task id -> unread run ids (GET /tasks/notifications)
+    taskId: null,        // the task open in the main panel
+    task: null,
+    runs: [],
+    taskRuns: {},        // assistant message id -> run, for the run date
+    taskRunning: false,
+    poll: null,
+    detailMode: "answer", // "answer" or "taskForm"
+    formTask: null,      // the task being edited; null = a new task
+    activity: { items: [], total: 0, days: "7", q: "", loading: false, error: "", seq: 0 },  // GET /activity/recent
+  };
+
+  // ---------- storage (best effort) ----------
+  const store = (area, key, value) => { try { window[area].setItem("axdev." + key, value); } catch (e) {} };
+  const load = (area, key, fallback) => {
+    try { const v = window[area].getItem("axdev." + key); return v === null ? fallback : v; } catch (e) { return fallback; }
+  };
+  // Department and scope this tab tests as; the backend reads them only where /dev is served
+  const view = { dept: load("sessionStorage", "devDept", ""), scope: load("sessionStorage", "devScope", "") };
+
+  // ---------- helpers ----------
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const toast = (text) => {
+    const el = $("#toast");
+    el.textContent = text;
+    el.style.display = "block";
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => (el.style.display = "none"), 4000);
+  };
+  const baseUrl = () => {
+    const v = $("#base").value.trim();
+    if (v) return v.replace(/\/+$/, "");
+    return location.protocol.startsWith("http") ? location.origin : "http://127.0.0.1:50505";
+  };
+  const authHeaders = () => {
+    const mode = $("#authMode").value;
+    const token = $("#token").value.trim();
+    const headers = {};
+    if (mode === "bearer" && token) headers.Authorization = "Bearer " + token;
+    if (mode === "access" && token) headers.Access_Token = token;
+    if (view.dept) headers["X-Dev-Department"] = view.dept;
+    if (view.scope) headers["X-Dev-Scope"] = view.scope;
+    return headers;
+  };
+
+  // meta (optional) receives total from X-Total-Count, which /history/list sends
+  async function api(method, path, body, meta) {
+    const headers = { ...authHeaders() };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    let res;
+    try {
+      res = await fetch(baseUrl() + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    } catch (e) {
+      const err = new Error("เชื่อมต่อ backend ไม่ได้");
+      err.status = 0;
+      throw err;
+    }
+    const text = await res.text();
+    let data = text;
+    try { data = text ? JSON.parse(text) : null; } catch (e) {}
+    if (!res.ok) {
+      const err = new Error((data && data.error) || res.status + " " + res.statusText);
+      err.status = res.status;
+      err.data = data;
+      throw err;
+    }
+    if (meta) meta.total = Number(res.headers.get("X-Total-Count"));
+    return data;
+  }
+
+  // ---------- markdown (small, escapes everything first) ----------
+  function inline(text) {
+    return esc(text)
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/\[doc(\d+)\]/g, '<a href="#" class="cite" data-n="$1">$1</a>')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  }
+  function table(rows) {
+    const cells = (r) => r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+    const head = cells(rows[0]);
+    const body = rows.slice(2).map(cells);
+    return '<div class="table-wrap"><table><thead><tr>' + head.map((c) => "<th>" + inline(c) + "</th>").join("") +
+      "</tr></thead><tbody>" + body.map((r) => "<tr>" + r.map((c) => "<td>" + inline(c) + "</td>").join("") + "</tr>").join("") +
+      "</tbody></table></div>";
+  }
+  function markdown(text) {
+    const lines = String(text ?? "").replace(/\r\n/g, "\n").split("\n");
+    const listRe = /^\s*([-*]|\d+[.)])\s+/;
+    const rowRe = /^\s*\|.*\|\s*$/;
+    let html = "", para = [], i = 0;
+    const flush = () => { if (para.length) { html += "<p>" + para.map(inline).join("<br>") + "</p>"; para = []; } };
+    while (i < lines.length) {
+      const line = lines[i];
+      if (/^\s*```/.test(line)) {
+        flush();
+        const buf = [];
+        i++;
+        while (i < lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i++]);
+        i++;
+        html += "<pre><code>" + esc(buf.join("\n")) + "</code></pre>";
+      } else if (rowRe.test(line) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+        flush();
+        const rows = [];
+        while (i < lines.length && rowRe.test(lines[i])) rows.push(lines[i++]);
+        html += table(rows);
+      } else if (/^#{1,4}\s+/.test(line)) {
+        flush();
+        const level = Math.min(line.match(/^#+/)[0].length + 2, 6);
+        html += `<h${level}>` + inline(line.replace(/^#+\s+/, "")) + `</h${level}>`;
+        i++;
+      } else if (listRe.test(line)) {
+        flush();
+        const tag = /^\s*\d/.test(line) ? "ol" : "ul";
+        const items = [];
+        while (i < lines.length && listRe.test(lines[i])) items.push(lines[i++].replace(listRe, ""));
+        html += `<${tag}>` + items.map((t) => "<li>" + inline(t) + "</li>").join("") + `</${tag}>`;
+      } else if (!line.trim()) {
+        flush();
+        i++;
+      } else {
+        para.push(line);
+        i++;
+      }
+    }
+    flush();
+    return html;
+  }
+
+  // ---------- rendering ----------
+  function renderMessages() {
+    const box = $("#messages");
+    if (!state.messages.length && !state.busy && !state.taskRunning && state.taskId) {
+      const t = state.task || {};
+      box.innerHTML = '<div class="empty"><p>งานนี้ยังไม่มีรอบที่ทำงานสำเร็จ เมื่อถึงเวลา ระบบจะถามตามคำสั่งงานแล้วเก็บถาม-ตอบของแต่ละรอบไว้ที่นี่</p><p>' +
+        esc(t.status === "active" ? "รอบถัดไป " + (t.next_run_text || "") : "งานนี้พักไว้ กดรันตอนนี้เพื่อทดสอบได้") + "</p></div>";
+      return;
+    }
+    if (!state.messages.length && !state.busy && !state.taskRunning) {
+      box.innerHTML = '<div class="empty"><p>ทดสอบการถามตอบกับ backend ของ UC นี้ ลองเริ่มจากตัวอย่างด้านล่าง หรือพิมพ์คำถามเอง</p><div class="samples">' +
+        SAMPLES.map((s) => `<button class="btn small sample">${esc(s)}</button>`).join("") + "</div></div>" + activityHtml();
+      renderActivity();
+      return;
+    }
+    box.innerHTML = state.messages.map((m, idx) => {
+      if (m.role === "user") return `<div class="msg user">${esc(m.content)}</div>`;
+      if (m.error) return `<div class="msg assistant error">${esc(m.content)}</div>`;
+      const meta = [];
+      const run = state.taskId && m.id ? state.taskRuns[m.id] : null;
+      if (run) meta.push(`<span class="tag">รอบ ${esc(run.started_text)}${run.trigger === "manual" ? " (สั่งรันเอง)" : ""}</span>`);
+      if (m.agent) {
+        meta.push(`<span class="tag">intent: ${esc(m.agent.intent)}</span>`);
+        if (m.agent.skills && m.agent.skills.length) meta.push(`<span class="tag">skill: ${esc(m.agent.skills.join(", "))}</span>`);
+        if (m.agent.fallback) meta.push('<span class="tag warn">fallback</span>');
+      }
+      if (m.elapsed) meta.push(`<span>${(m.elapsed / 1000).toFixed(1)} วินาที</span>`);
+      meta.push(`<button class="btn small show-detail" data-idx="${idx}">แหล่งอ้างอิง (${(m.citations || []).length})</button>`);
+      if (m.saved && m.id) {
+        meta.push(`<button class="btn small feedback" data-idx="${idx}" data-value="positive"${m.feedback === "positive" ? " disabled" : ""}>ถูกต้อง</button>`);
+        meta.push(`<button class="btn small feedback" data-idx="${idx}" data-value="negative"${m.feedback === "negative" ? " disabled" : ""}>ไม่ถูกต้อง</button>`);
+      }
+      const selected = idx === state.selected ? " selected" : "";
+      return `<div class="msg assistant${selected}" data-idx="${idx}">${markdown(m.content)}<div class="meta">${meta.join("")}</div></div>`;
+    }).join("") + (state.busy ? '<div class="msg assistant pending" id="pending">กำลังประมวลผล</div>' : "") +
+      (state.taskRunning ? '<div class="msg assistant pending">กำลังทำงานรอบนี้ คำตอบจะขึ้นเมื่อเสร็จ</div>' : "");
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function locationText(c) {
+    const parts = [];
+    if (c.filepath) parts.push(c.filepath);
+    if (c.page) parts.push("หน้า " + c.page);
+    if (c.sheet) parts.push("ชีต " + c.sheet);
+    if (c.cell) parts.push("เซลล์ " + c.cell);
+    return parts.join(", ");
+  }
+
+  function renderDetail() {
+    if (state.detailMode === "taskForm") return renderTaskForm();
+    const panel = $("#detail");
+    const m = state.messages[state.selected];
+    if (!m || m.role !== "assistant" || m.error) {
+      panel.innerHTML = '<h1>รายละเอียดคำตอบ</h1><p class="status">เลือกคำตอบหรือกดเลขอ้างอิงในคำตอบเพื่อดูแหล่งข้อมูล</p>';
+      return;
+    }
+    const cites = m.citations || [];
+    let html = "<h1>รายละเอียดคำตอบ</h1>";
+    if (m.agent) {
+      html += '<div class="kv">' +
+        `<div><span>intent</span><span>${esc(m.agent.intent)}</span></div>` +
+        `<div><span>skill</span><span>${esc((m.agent.skills || []).join(", ") || "-")}</span></div>` +
+        `<div><span>fallback</span><span>${m.agent.fallback ? "ใช่" : "ไม่ใช่"}</span></div>` +
+        (m.elapsed ? `<div><span>เวลา</span><span>${(m.elapsed / 1000).toFixed(2)} วินาที</span></div>` : "") +
+        "</div>";
+    }
+    html += `<h2>แหล่งอ้างอิง ${cites.length} รายการ</h2>`;
+    if (!cites.length) html += '<p class="status">คำตอบนี้ไม่มีแหล่งอ้างอิง</p>';
+    html += cites.map((c, i) => {
+      const n = i + 1;
+      const canOpen = c.source_type === "document" && c.filepath;
+      return `<div class="cite-item${state.focusCite === n ? " focus" : ""}" id="cite-${n}">` +
+        `<div class="head"><span class="num">[${n}]</span><span class="name">${esc(c.title || c.filepath || c.url || "ไม่มีชื่อ")}</span></div>` +
+        `<div class="loc">${esc(SOURCE_LABEL[c.source_type] || c.source_type)}${locationText(c) ? ", " + esc(locationText(c)) : ""}</div>` +
+        '<div class="row">' +
+        (canOpen ? `<button class="btn small open-file" data-n="${n}">เปิดไฟล์</button>` : "") +
+        (canOpen && VIEWER_EXT.test(c.filepath) ? `<button class="btn small open-viewer" data-n="${n}">เปิดด้วย ONLYOFFICE</button>` : "") +
+        (c.url && /^https?:\/\//.test(c.url) ? `<a class="btn small" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">เปิดลิงก์</a>` : "") +
+        "</div>" +
+        (c.content ? `<details><summary>เนื้อหาที่ใช้ตอบ</summary><pre>${esc(c.content)}</pre></details>` : "") +
+        "</div>";
+    }).join("");
+    if (m.raw) html += `<h2>Response</h2><details><summary>ดู JSON</summary><pre>${esc(JSON.stringify(m.raw, null, 2))}</pre></details>`;
+    panel.innerHTML = html;
+    if (state.focusCite) {
+      const el = document.getElementById("cite-" + state.focusCite);
+      if (el) el.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  function select(idx, cite = 0) {
+    state.selected = idx;
+    state.focusCite = cite;
+    state.detailMode = "answer";
+    renderMessages();
+    renderDetail();
+  }
+
+  // ---------- chat ----------
+  function parseCitations(toolContent) {
+    try { return (JSON.parse(toolContent || "{}").citations) || []; } catch (e) { return []; }
+  }
+
+  async function send(text) {
+    const question = (text ?? $("#input").value).trim();
+    if (!question || state.busy || state.readOnly) return;
+    $("#input").value = "";
+    state.messages.push({ role: "user", content: question });
+    state.busy = true;
+    $("#send").disabled = true;
+    renderMessages();
+
+    const started = performance.now();
+    const timer = setInterval(() => {
+      const el = document.getElementById("pending");
+      if (el) el.textContent = "กำลังประมวลผล " + ((performance.now() - started) / 1000).toFixed(0) + " วินาที";
+    }, 500);
+
+    const useHistory = state.historyOk && $("#saveHistory").checked;
+    const payload = {
+      messages: state.messages.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content })),
+    };
+    if (useHistory && state.conversationId) payload.conversation_id = state.conversationId;
+
+    try {
+      const data = await api("POST", useHistory ? "/history/generate" : "/conversation", payload);
+      const out = (data.choices && data.choices[0] && data.choices[0].messages) || [];
+      const tool = out.find((m) => m.role === "tool");
+      const answer = out.find((m) => m.role === "assistant");
+      state.messages.push({
+        id: data.id,
+        role: "assistant",
+        content: answer ? answer.content : "",
+        citations: parseCitations(tool && tool.content),
+        agent: data.agent,
+        elapsed: performance.now() - started,
+        raw: data,
+        saved: useHistory,
+      });
+      state.selected = state.messages.length - 1;
+      state.focusCite = 0;
+      const newId = data.history_metadata && data.history_metadata.conversation_id;
+      if (useHistory && newId && newId !== state.conversationId) {
+        state.conversationId = newId;
+        loadHistory();
+      }
+    } catch (e) {
+      state.messages.push({ role: "assistant", error: true, content: `ตอบไม่สำเร็จ (${e.status || "network"}): ${e.message}` });
+    } finally {
+      clearInterval(timer);
+      state.busy = false;
+      setComposer();
+      renderMessages();
+      renderDetail();
+      $("#input").focus();
+    }
+  }
+
+  async function sendFeedback(idx, value) {
+    const m = state.messages[idx];
+    try {
+      await api("POST", "/history/message_feedback", { message_id: m.id, message_feedback: value });
+      m.feedback = value;
+      renderMessages();
+      toast("บันทึก feedback แล้ว");
+    } catch (e) {
+      toast("บันทึก feedback ไม่สำเร็จ: " + e.message);
+    }
+  }
+
+  // ---------- cited files ----------
+  function filenameFrom(disposition, fallback) {
+    const m = /filename\*=UTF-8''([^;]+)/i.exec(disposition || "");
+    if (m) { try { return decodeURIComponent(m[1]); } catch (e) {} }
+    return fallback;
+  }
+
+  async function openFile(c) {
+    const path = c.filepath.split("/").map(encodeURIComponent).join("/");
+    const win = window.open("", "_blank");  // open now so the popup is not blocked after the await
+    try {
+      const res = await fetch(baseUrl() + "/content/" + path, { headers: authHeaders() });
+      if (!res.ok) {
+        let message = res.status + " " + res.statusText;
+        try { message = (await res.json()).error || message; } catch (e) {}
+        throw new Error(message);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const type = (blob.type || "").split(";")[0];
+      if (INLINE_TYPES.includes(type) && win) {
+        const page = type === "application/pdf" && /^\d+$/.test(String(c.page || "")) ? "#page=" + c.page : "";
+        win.location.href = url + page;
+      } else {
+        if (win) win.close();
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filenameFrom(res.headers.get("Content-Disposition"), c.filepath.split("/").pop());
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) {
+      if (win) win.close();
+      toast("เปิดไฟล์ไม่ได้: " + e.message);
+    }
+  }
+
+  // The backend checks access, then gives a link signed for this file and an editor config signed with
+  // the Document Server's secret. The Document Server downloads the original file through that link.
+  const loadedScripts = {};
+  function loadScript(src) {
+    if (!loadedScripts[src]) {
+      loadedScripts[src] = new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = src;
+        s.onload = resolve;
+        s.onerror = () => { delete loadedScripts[src]; reject(new Error("โหลด " + src + " ไม่ได้")); };
+        document.head.appendChild(s);
+      });
+    }
+    return loadedScripts[src];
+  }
+
+  let viewerEditor = null;
+  function closeViewer() {
+    if (viewerEditor && viewerEditor.destroyEditor) { try { viewerEditor.destroyEditor(); } catch (e) {} }
+    viewerEditor = null;
+    $("#viewerFrame").innerHTML = "";
+    $("#viewer").classList.remove("open");
+  }
+
+  async function openViewer(c) {
+    const path = c.filepath.split("/").map(encodeURIComponent).join("/");
+    try {
+      const info = await api("GET", "/content-viewer/" + path);
+      if (!info.onlyoffice_config || !info.onlyoffice_url) {
+        toast("backend ยังไม่ได้ตั้ง ONLYOFFICE_URL และ ONLYOFFICE_JWT_SECRET จึงเปิดไฟล์ตามปกติ");
+        return openFile(c);
+      }
+      await loadScript(info.onlyoffice_url + "/web-apps/apps/api/documents/api.js");
+      if (!window.DocsAPI) throw new Error("ไม่พบ DocsAPI ใน api.js ของ Document Server");
+      closeViewer();
+      const where = [c.sheet && "ชีต " + c.sheet, c.cell && "เซลล์ " + c.cell, c.page && "หน้า " + c.page].filter(Boolean);
+      $("#viewerName").textContent = info.title + (where.length ? " (" + where.join(", ") + ")" : "");
+      $("#viewerFrame").innerHTML = '<div id="viewerEditor"></div>';
+      $("#viewer").classList.add("open");
+      viewerEditor = new window.DocsAPI.DocEditor("viewerEditor", { ...info.onlyoffice_config, width: "100%", height: "100%" });
+    } catch (e) {
+      toast("เปิดด้วย ONLYOFFICE ไม่ได้: " + e.message);
+    }
+  }
+
+  // ---------- history ----------
+  function formatDate(value) {
+    if (!value) return "";
+    const d = new Date(value);
+    return isNaN(d) ? "" : d.toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" });
+  }
+
+  // Ordinary chats only: the conversations of scheduled tasks are listed under งานตั้งเวลา. kind=chat leaves
+  // out those that carry task_id; one made before task_id existed is matched to its task by chat_conversation_id.
+  // Pinned chats first, then the rest (GET /history/list?pinned=true and pinned=false). A search (q) lists
+  // every chat whose title matches. X-Total-Count gives the count of all pages.
+  let historySeq = 0, historyTimer = null;
+  async function loadHistory() {
+    const list = $("#history"), count = $("#historyCount");
+    if (!state.historyOk) {
+      list.innerHTML = count.textContent = "";
+      return;
+    }
+    const q = $("#historyQ").value.trim();
+    const seq = ++historySeq;
+    const path = (extra) => "/history/list?kind=chat" + extra + (q ? "&q=" + encodeURIComponent(q) : "");
+    try {
+      const linked = taskConversationIds();
+      let hidden = 0;  // task conversations from before task_id, which the server still counts as chats
+      const keep = (items) => {
+        const kept = (items || []).filter((c) => !c.task_id && !linked.has(c.id));
+        hidden += (items || []).length - kept.length;
+        return kept;
+      };
+      let pinned = [], rest = [], total;
+      if (q) {
+        const meta = {};
+        rest = keep(await api("GET", path("&limit=50"), undefined, meta));
+        total = meta.total;
+      } else {
+        const m1 = {}, m2 = {};
+        const [a, b] = await Promise.all([
+          api("GET", path("&pinned=true&limit=100"), undefined, m1),
+          api("GET", path("&pinned=false"), undefined, m2),
+        ]);
+        [pinned, rest, total] = [keep(a), keep(b), m1.total + m2.total];
+      }
+      if (seq !== historySeq) return;
+      const current = state.readOnly ? null : state.conversationId;
+      const row = (c) =>
+        `<li data-id="${esc(c.id)}" class="${c.id === current ? "active" : ""}">` +
+        `<span class="title" title="${esc(c.title)}">${esc(c.title || "ไม่มีชื่อ")}<br><span class="date">${esc(formatDate(c.updatedAt || c.createdAt))}</span></span>` +
+        `<button class="btn small pin" data-id="${esc(c.id)}" data-pinned="${c.pinned ? "1" : ""}">${c.pinned ? "เลิกปักหมุด" : "ปักหมุด"}</button>` +
+        `<button class="btn small delete" data-id="${esc(c.id)}">ลบ</button></li>`;
+      const empty = q ? "ไม่พบบทสนทนาที่ตรงกับคำค้น" : pinned.length ? "ไม่มีบทสนทนาอื่น" : "ยังไม่มีประวัติ";
+      list.innerHTML =
+        (pinned.length ? '<li class="group">ปักหมุด</li>' + pinned.map(row).join("") + '<li class="group">ล่าสุด</li>' : "") +
+        (rest.map(row).join("") || `<li class="status">${empty}</li>`);
+      const shown = pinned.length + rest.length;
+      total -= hidden;
+      count.textContent = Number.isFinite(total) && total > 0 ? `แสดง ${shown} จาก ${total} รายการ` : "";
+    } catch (e) {
+      if (seq !== historySeq) return;
+      count.textContent = "";
+      list.innerHTML = `<li class="status err">${esc(e.message)}</li>`;
+    }
+  }
+
+  async function togglePin(id, pinned) {
+    try {
+      await api("POST", "/history/pin", { conversation_id: id, pinned });
+      toast(pinned ? "ปักหมุดแล้ว" : "เลิกปักหมุดแล้ว");
+      loadHistory();
+    } catch (e) {
+      toast("ปักหมุดไม่สำเร็จ: " + e.message);
+    }
+  }
+
+  async function readConversation(id) {
+    const data = await api("POST", "/history/read", { conversation_id: id });
+    const messages = [];
+    let pendingCitations = [];
+    for (const m of data.messages || []) {
+      if (m.role === "tool") {
+        pendingCitations = parseCitations(m.content);
+      } else if (m.role === "assistant") {
+        messages.push({ id: m.id, role: "assistant", content: m.content, citations: pendingCitations, saved: true, feedback: m.feedback });
+        pendingCitations = [];
+      } else if (m.role === "user") {
+        messages.push({ role: "user", content: m.content });
+      }
+    }
+    return messages;
+  }
+
+  // readOnly: the conversation of a deleted task, kept for reading
+  async function openConversation(id, readOnly = false) {
+    try {
+      const messages = await readConversation(id);
+      leaveTask();
+      state.messages = messages;
+      state.conversationId = id;
+      state.readOnly = readOnly;
+      state.selected = -1;
+      state.detailMode = "answer";
+      setComposer();
+      renderMessages();
+      renderDetail();
+      renderTasks();
+      loadHistory();
+    } catch (e) {
+      toast("เปิดประวัติไม่ได้: " + e.message);
+    }
+  }
+
+  async function deleteConversation(id) {
+    if (!confirm("ลบประวัติแชทนี้หรือไม่")) return;
+    try {
+      await api("DELETE", "/history/delete", { conversation_id: id });
+      if (id === state.conversationId) newChat();
+      refreshLists();
+    } catch (e) {
+      toast("ลบไม่สำเร็จ: " + e.message);
+    }
+  }
+
+  function newChat() {
+    leaveTask();
+    state.messages = [];
+    state.conversationId = null;
+    state.readOnly = false;
+    state.selected = -1;
+    state.detailMode = "answer";
+    setComposer();
+    renderMessages();
+    renderDetail();
+    renderTasks();
+    loadHistory();
+    loadActivity();  // the home view shows the recent activity again
+  }
+
+  function setComposer() {
+    const input = $("#input");
+    input.disabled = state.readOnly;
+    $("#send").disabled = state.readOnly || state.busy;
+    input.placeholder = state.taskId
+      ? "งานตั้งเวลาถามตามรอบที่ตั้งไว้ ถ้าจะถามเอง กดแชทใหม่"
+      : state.readOnly ? "งานนี้ถูกลบแล้ว เปิดดูประวัติได้อย่างเดียว" : INPUT_PLACEHOLDER;
+  }
+
+  async function refreshLists() {
+    await loadTasks();
+    loadHistory();
+    loadActivity();
+  }
+
+  // ---------- recent activity (กิจกรรมล่าสุด) ----------
+  // GET /activity/recent lists this UC's activity of the user, newest first: chats, runs of scheduled tasks
+  // and changes to tasks. A home page that shows several UCs calls it on each UC's backend and merges by "at".
+  const ACTIVITY_TONE = { success: "ok", review: "warn", general: "" };
+  let activityTimer = null;
+
+  function activityHtml() {
+    const a = state.activity;
+    const days = [["7", "7 วันล่าสุด"], ["30", "30 วันล่าสุด"]];
+    return '<section class="activity"><div class="head"><h2>กิจกรรมล่าสุด</h2><span class="status">GET /activity/recent</span></div>' +
+      `<div class="row"><input id="actQ" type="search" placeholder="ค้นหากิจกรรม ผู้ใช้ หรือรหัสอ้างอิง" value="${esc(a.q)}">` +
+      `<select id="actDays" aria-label="ช่วงเวลา">${days.map(([v, l]) => `<option value="${v}"${v === a.days ? " selected" : ""}>${l}</option>`).join("")}</select>` +
+      '<button class="btn small" id="actReload">โหลดใหม่</button></div><div id="actBody"></div></section>';
+  }
+
+  function renderActivity() {
+    const body = $("#actBody");
+    if (!body) return;
+    const a = state.activity;
+    if (a.error) { body.innerHTML = `<p class="status err">${esc(a.error)}</p>`; return; }
+    if (a.loading && !a.items.length) { body.innerHTML = '<p class="status">กำลังโหลด</p>'; return; }
+    if (!a.items.length) { body.innerHTML = '<p class="status">ไม่พบกิจกรรมที่ตรงกับตัวกรอง</p>'; return; }
+    body.innerHTML = '<div class="table-wrap"><table><thead><tr><th>กิจกรรม</th><th>ส่วนงาน</th><th>สถานะ</th><th>วันที่และเวลา</th></tr></thead><tbody>' +
+      a.items.map((i, n) =>
+        `<tr><td><a href="${esc(i.href)}" class="act-open" data-n="${n}">${esc(i.title.th)}</a>` +
+        `<div class="status">${esc(i.user)}, ${esc(i.ref)}</div>` +
+        (i.detail ? `<div class="status">${esc(i.detail)}</div>` : "") + "</td>" +
+        `<td>${esc(i.uc)}</td><td><span class="tag ${ACTIVITY_TONE[i.status] || ""}">${esc(i.status_text)}</span></td>` +
+        `<td class="nowrap">${esc(i.at_text)}</td></tr>`
+      ).join("") + "</tbody></table></div>" +
+      (a.total > a.items.length ? `<p class="status">แสดง ${a.items.length} จาก ${a.total} รายการ</p>` : "");
+  }
+
+  async function loadActivity() {
+    const a = state.activity;
+    if (!state.historyOk) {
+      Object.assign(a, { items: [], error: "กิจกรรมล่าสุดอ่านจากประวัติแชท (Cosmos DB) ซึ่ง backend นี้ยังไม่ได้ตั้งค่า" });
+      return renderActivity();
+    }
+    const seq = ++a.seq;  // a newer search replaces an older one still loading
+    a.loading = true;
+    renderActivity();
+    const params = new URLSearchParams({ days: a.days });
+    if (a.q) params.set("q", a.q);
+    try {
+      const data = await api("GET", "/activity/recent?" + params);
+      if (seq !== a.seq) return;
+      Object.assign(a, { items: data.items || [], total: data.total || 0, error: "" });
+    } catch (e) {
+      if (seq !== a.seq) return;
+      Object.assign(a, { items: [], total: 0, error: "โหลดกิจกรรมไม่ได้: " + e.message });
+    }
+    a.loading = false;
+    renderActivity();
+  }
+
+  // A chat opens its conversation, a task opens the task; a deleted task opens its conversation to read
+  function openActivity(item) {
+    if (item.type === "chat") return openConversation(item.conversation_id);
+    if (state.tasks.some((t) => t.id === item.task_id)) return openTask(item.task_id);
+    if (item.conversation_id) return openConversation(item.conversation_id, true);
+    toast("งานนี้ถูกลบแล้ว");
+  }
+
+  // ---------- scheduled tasks (งานตั้งเวลา) ----------
+  // Every run asks the task's instruction as the owner and adds the question and answer to one conversation
+  // per task (GET /tasks/{id} gives chat_conversation_id), so a task opens like a chat, one pair per run.
+  const taskConversationIds = () => new Set(state.tasks.map((t) => t.chat_conversation_id).filter(Boolean));
+  const taskPath = (id) => "/tasks/" + encodeURIComponent(id);
+
+  async function loadTasks() {
+    try {
+      const data = await api("GET", "/tasks");
+      state.tasks = data.tasks || [];
+      state.tasksOk = true;
+      $("#tasksNote").textContent = "";
+    } catch (e) {
+      state.tasks = [];
+      state.tasksOk = false;
+      $("#tasksNote").textContent = e.status === 404 ? "backend นี้ไม่ได้เปิดงานตั้งเวลา" : "โหลดงานตั้งเวลาไม่ได้: " + e.message;
+    }
+    state.orphans = [];
+    if (state.tasksOk && state.historyOk) {
+      try {
+        const linked = taskConversationIds();
+        state.orphans = ((await api("GET", "/history/list?kind=task")) || []).filter((c) => c.task_id && !linked.has(c.id));
+      } catch (e) {}
+    }
+    $("#newTask").disabled = !state.tasksOk;
+    renderTasks();
+    loadNotifications();
+  }
+
+  function renderTasks() {
+    const items = state.tasks.map((t) => {
+      const note = t.status === "active" ? "รอบถัดไป " + (t.next_run_text || "") : TASK_STATUS[t.status] || t.status;
+      const fresh = (state.unread[t.id] || []).length;
+      return `<li data-task="${esc(t.id)}" class="${t.id === state.taskId ? "active" : ""}">` +
+        `<span class="title" title="${esc(t.name)}">${esc(t.name)}<br><span class="date">${esc(t.schedule_text)}</span>` +
+        `<br><span class="date">${esc(note)}</span></span>` + (fresh ? `<span class="tag new">ใหม่ ${fresh}</span>` : "") + "</li>";
+    }).concat(state.orphans.map((c) =>
+      `<li data-conv="${esc(c.id)}" class="${state.readOnly && !state.taskId && c.id === state.conversationId ? "active" : ""}">` +
+      `<span class="title" title="${esc(c.title)}">${esc(c.title || "ไม่มีชื่อ")}<br><span class="date">ลบงานแล้ว ดูประวัติได้อย่างเดียว</span></span>` +
+      `<button class="btn small delete" data-id="${esc(c.id)}">ลบ</button></li>`));
+    $("#tasks").innerHTML = items.join("") || (state.tasksOk ? '<li class="status">ยังไม่มีงานตั้งเวลา</li>' : "");
+  }
+
+  async function loadNotifications() {
+    const unread = {};
+    let count = 0;
+    if (state.tasksOk) {
+      try {
+        const data = await api("GET", "/tasks/notifications");
+        for (const n of data.notifications || []) (unread[n.task_id] = unread[n.task_id] || []).push(n.id);
+        count = data.unread || 0;
+      } catch (e) {}
+    }
+    const seen = state.taskId && unread[state.taskId];  // the open task's runs are on screen already
+    if (seen) {
+      delete unread[state.taskId];
+      count = Math.max(0, count - seen.length);
+      api("POST", "/tasks/notifications/read", { run_ids: seen }).catch(() => {});
+    }
+    state.unread = unread;
+    $("#taskUnread").hidden = !count;
+    $("#taskUnread").textContent = "ใหม่ " + count;
+    renderTasks();
+  }
+
+  const isRunning = (r) => r.status === "running" && Date.now() - new Date(r.started_at) < RUN_WAIT_MS;
+
+  async function openTask(id) {
+    let task, runs;
+    try {
+      task = await api("GET", taskPath(id));
+      runs = (await api("GET", taskPath(id) + "/runs?limit=100")).runs || [];
+    } catch (e) {
+      toast("เปิดงานไม่ได้: " + e.message);
+      return;
+    }
+    let messages = [];
+    if (task.chat_conversation_id) {
+      try {
+        messages = await readConversation(task.chat_conversation_id);
+      } catch (e) {
+        if (e.status !== 404) toast("เปิดประวัติของงานไม่ได้: " + e.message);
+      }
+    }
+    if (state.poll && state.poll.taskId !== id) stopTaskPoll();
+    Object.assign(state, {
+      taskId: id, task, runs, messages, readOnly: true, selected: -1, detailMode: "answer",
+      conversationId: task.chat_conversation_id || null,
+      taskRuns: Object.fromEntries(runs.filter((r) => r.chat_message_id).map((r) => [r.chat_message_id, r])),
+    });
+    const running = runs.find(isRunning);
+    state.taskRunning = Boolean(running);
+    if (running && !state.poll) startTaskPoll(id, running.id);
+    setComposer();
+    renderTaskbar();
+    renderMessages();
+    renderDetail();
+    renderTasks();
+    loadHistory();
+    loadNotifications();
+  }
+
+  function leaveTask() {
+    stopTaskPoll();
+    Object.assign(state, { taskId: null, task: null, runs: [], taskRuns: {}, taskRunning: false });
+    renderTaskbar();
+  }
+
+  function renderTaskbar() {
+    const bar = $("#taskbar");
+    const t = state.task;
+    if (!state.taskId || !t) {
+      bar.hidden = true;
+      bar.innerHTML = "";
+      return;
+    }
+    const last = state.runs[0];
+    let lastText = "ยังไม่เคยทำงาน";
+    if (state.taskRunning) lastText = "กำลังทำงานรอบนี้";
+    else if (last) lastText = `รอบล่าสุด ${last.started_text} ${RUN_STATUS[last.status] || last.status}` + (last.status === "failed" && last.error ? ": " + last.error : "");
+    const active = t.status === "active";
+    const upcoming = active ? (t.next_runs || []).map((r) => r.text) : [];  // GET /tasks/{id} next_runs
+    const format = (t.export && t.export.format) || (t.output === "excel" ? "xlsx" : "docx");
+    const hasAnswers = state.runs.some((r) => r.status === "succeeded");
+    bar.hidden = false;
+    bar.innerHTML =
+      `<div class="head"><span class="name">${esc(t.name)}</span><span class="tag">${esc(TASK_STATUS[t.status] || t.status)}</span>` +
+      `<span class="status">${esc(t.schedule_text)}${active && !upcoming.length ? ", รอบถัดไป " + esc(t.next_run_text) : ""}</span></div>` +
+      (upcoming.length ? `<div class="status">รอบถัดไป ${upcoming.length} รอบ: ${esc(upcoming.join(", "))}</div>` : "") +
+      `<div class="status">${esc(lastText)}</div>` +
+      `<details><summary>คำสั่งงาน</summary><pre>${esc(t.instruction)}</pre></details>` +
+      '<div class="row">' +
+      `<button class="btn small" data-action="run"${state.taskRunning ? " disabled" : ""}>รันตอนนี้</button>` +
+      (active
+        ? '<button class="btn small" data-action="pause">พักงาน</button><button class="btn small" data-action="skip">ข้ามรอบถัดไป</button>'
+        : '<button class="btn small" data-action="resume">เปิดใช้งาน</button>') +
+      `<button class="btn small" data-action="export"${hasAnswers ? "" : ' disabled title="ยังไม่มีรอบที่ทำงานสำเร็จ"'}>Export รายงาน (${FORMAT_LABEL[format]})</button>` +
+      '<button class="btn small" data-action="edit">แก้ไข</button><button class="btn small" data-action="delete">ลบงาน</button></div>';
+  }
+
+  async function taskAction(action) {
+    const id = state.taskId;
+    if (!id) return;
+    if (action === "edit") return openTaskForm(state.task);
+    if (action === "export") {  // every successful run, oldest first, in the format chosen for the task
+      const t = state.task;
+      const format = (t.export && t.export.format) || "docx";
+      return download((t.export && t.export.url) || taskPath(id) + "/export", `${t.name} รายงาน.${format}`);
+    }
+    try {
+      if (action === "delete") {
+        if (!confirm(`ลบงาน "${state.task.name}" หรือไม่`)) return;
+        const res = await api("DELETE", taskPath(id));
+        toast(res.message || "ลบงานแล้ว");
+        newChat();
+        return refreshLists();
+      }
+      if (action === "run") {
+        const run = await api("POST", taskPath(id) + "/run");
+        toast("เริ่มรันแล้ว คำตอบจะขึ้นเมื่อทำงานเสร็จ");
+        return watchRun(id, run);
+      }
+      await api("POST", taskPath(id) + "/" + action);  // pause, resume or skip
+      state.task = await api("GET", taskPath(id));  // the detail carries the next 3 runs
+      toast({ pause: "พักงานแล้ว", resume: "เปิดใช้งานแล้ว", skip: "ข้ามรอบถัดไปแล้ว" }[action]);
+      renderTaskbar();
+      loadTasks();
+    } catch (e) {
+      if (action === "run" && e.status === 409 && e.data && e.data.run) {
+        toast(e.message);
+        return watchRun(id, e.data.run);
+      }
+      toast("ทำรายการไม่สำเร็จ: " + e.message);
+    }
+  }
+
+  function watchRun(taskId, run) {
+    state.runs = [run, ...state.runs.filter((r) => r.id !== run.id)];
+    state.taskRunning = true;
+    startTaskPoll(taskId, run.id);
+    renderTaskbar();
+    renderMessages();
+  }
+
+  // A run finishes in the background; GET /tasks/{id}/runs/{run_id} says when it is done
+  function startTaskPoll(taskId, runId) {
+    stopTaskPoll();
+    const poll = { taskId, runId, busy: false, until: Date.now() + RUN_WAIT_MS };
+    poll.timer = setInterval(async () => {
+      if (poll.busy) return;
+      if (Date.now() > poll.until) {
+        stopTaskPoll();
+        toast("รอนานเกินไป ลองโหลดงานใหม่ภายหลัง");
+        return;
+      }
+      poll.busy = true;
+      let run;
+      try {
+        run = await api("GET", `${taskPath(taskId)}/runs/${encodeURIComponent(runId)}`);
+      } catch (e) {
+        poll.busy = false;
+        return;
+      }
+      poll.busy = false;
+      if (run.status === "running" || state.poll !== poll) return;
+      stopTaskPoll();
+      toast(run.status === "succeeded" ? "งานทำเสร็จแล้ว" : "งานไม่สำเร็จ: " + (run.error || run.reason || ""));
+      if (state.taskId === taskId) openTask(taskId);
+      loadTasks();
+    }, 4000);
+    state.poll = poll;
+  }
+
+  function stopTaskPoll() {
+    if (state.poll) clearInterval(state.poll.timer);
+    state.poll = null;
+  }
+
+  async function download(path, fallback) {
+    try {
+      const res = await fetch(baseUrl() + path, { headers: authHeaders() });
+      if (!res.ok) {
+        let message = res.status + " " + res.statusText;
+        try { message = (await res.json()).error || message; } catch (e) {}
+        throw new Error(message);
+      }
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filenameFrom(res.headers.get("Content-Disposition"), fallback);
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) {
+      toast("ดาวน์โหลดไม่ได้: " + e.message);
+    }
+  }
+
+  // ---------- task form (right panel) ----------
+  function openTaskForm(task) {
+    state.detailMode = "taskForm";
+    state.formTask = task || null;
+    renderDetail();
+    $("#tfName").focus();
+  }
+
+  function closeTaskForm() {
+    state.detailMode = "answer";
+    state.formTask = null;
+    renderDetail();
+  }
+
+  function renderTaskForm() {
+    const editing = state.formTask;
+    const t = editing || { name: "", instruction: "", document_scope: "changed", documents: [], output: "chat", notify: true };
+    const s = { frequency: "weekly", time: "08:00", weekdays: [0], interval_days: 1, day: "1", start_date: null, holiday: "none", ...(t.schedule || {}) };
+    const opts = (items, value) => items.map(([v, l]) => `<option value="${esc(v)}"${String(v) === String(value) ? " selected" : ""}>${esc(l)}</option>`).join("");
+    const days = Array.from({ length: 31 }, (_, i) => [String(i + 1), "วันที่ " + (i + 1)]).concat([["last", "วันสุดท้ายของเดือน"]]);
+    const dept = state.access && state.access.departments.find((d) => d.code === view.dept);
+    const who = (dept ? "แผนก " + dept.dept_code : "ตัวตนที่ส่ง") + (view.scope ? " เฉพาะ " + view.scope : "");
+    $("#detail").innerHTML =
+      `<h1>${editing ? "แก้ไขงานตั้งเวลา" : "สร้างงานตั้งเวลา"}</h1><form id="taskForm" autocomplete="off">` +
+      `<label for="tfName">ชื่องาน</label><input type="text" id="tfName" maxlength="100" value="${esc(t.name)}">` +
+      `<label for="tfInstruction">คำสั่งงาน</label><textarea id="tfInstruction" rows="4" maxlength="4000" placeholder="เช่น สรุปข่าวและมติที่เกี่ยวกับค่าไฟฟ้าในช่วง 7 วันที่ผ่านมา">${esc(t.instruction)}</textarea>` +
+      `<label for="tfFrequency">ความถี่</label><select id="tfFrequency">${opts(FREQUENCIES, s.frequency)}</select>` +
+      `<div data-for="weekly"><label>วันในสัปดาห์</label><div class="weekdays">` +
+      WEEKDAYS.map((d, i) => `<label><input type="checkbox" name="tfWeekday" value="${i}"${s.weekdays.includes(i) ? " checked" : ""}>${d}</label>`).join("") +
+      "</div></div>" +
+      `<div data-for="every_n_days"><label for="tfInterval">ทุกกี่วัน</label><input type="number" id="tfInterval" min="1" max="365" value="${esc(s.interval_days)}"></div>` +
+      `<div data-for="monthly quarterly"><label for="tfDay">วันที่ของเดือน</label><select id="tfDay">${opts(days, s.day)}</select></div>` +
+      `<label for="tfTime">เวลา (เวลาไทย)</label><input type="time" id="tfTime" value="${esc(s.time)}">` +
+      `<label for="tfStart">เริ่มตั้งแต่วันที่ (ไม่ใส่ก็ได้)</label><input type="date" id="tfStart" value="${esc(s.start_date || "")}">` +
+      `<label class="check"><input type="checkbox" id="tfHoliday"${s.holiday === "skip" ? " checked" : ""}> ถ้าตรงวันหยุด เลื่อนไปวันทำงานถัดไป</label>` +
+      `<label for="tfScope">ขอบเขตเอกสาร</label><select id="tfScope">${opts(DOC_SCOPES, t.document_scope)}</select>` +
+      `<div data-scope="selected"><label for="tfDocs">เอกสารที่ระบุ (path ในดัชนี บรรทัดละไฟล์)</label><textarea id="tfDocs" rows="3">${esc((t.documents || []).join("\n"))}</textarea></div>` +
+      `<label for="tfOutput">รูปแบบผลลัพธ์</label><select id="tfOutput">${opts(OUTPUTS, t.output)}</select>` +
+      '<div class="status">คำตอบทุกรอบอยู่ในแชตเสมอ ปุ่ม Export รวมคำตอบทุกรอบเป็นไฟล์เดียว (เลือก Excel ได้ Excel นอกนั้นได้ Word)</div>' +
+      `<label class="check"><input type="checkbox" id="tfNotify"${t.notify !== false ? " checked" : ""}> แจ้งเตือนเมื่อทำงานเสร็จ</label>` +
+      '<h2>รอบถัดไป</h2><div id="tfPreview" class="status">กำลังคำนวณ</div>' +
+      '<ul id="tfErrors" class="errors"></ul>' +
+      '<div class="row" style="margin-top:12px"><button type="submit" class="btn primary" id="tfSave">บันทึก</button><button type="button" class="btn" id="tfCancel">ยกเลิก</button></div>' +
+      (editing ? "" : `<p class="status">งานจะทำงานในนาม${esc(who)} ตามมุมมองผู้ใช้ที่เลือกไว้ตอนสร้าง</p>`) +
+      "</form>";
+    syncTaskForm();
+    previewSchedule();
+  }
+
+  function syncTaskForm() {
+    const frequency = $("#tfFrequency").value;
+    document.querySelectorAll("#taskForm [data-for]").forEach((el) => { el.hidden = !el.dataset.for.split(" ").includes(frequency); });
+    document.querySelectorAll("#taskForm [data-scope]").forEach((el) => { el.hidden = el.dataset.scope !== $("#tfScope").value; });
+  }
+
+  function formSchedule() {
+    const schedule = {
+      frequency: $("#tfFrequency").value,
+      time: $("#tfTime").value || "08:00",
+      holiday: $("#tfHoliday").checked ? "skip" : "none",
+      start_date: $("#tfStart").value || null,
+    };
+    if (schedule.frequency === "weekly") schedule.weekdays = [...document.querySelectorAll('input[name="tfWeekday"]:checked')].map((el) => Number(el.value));
+    if (schedule.frequency === "every_n_days") schedule.interval_days = Number($("#tfInterval").value) || 1;
+    if (schedule.frequency === "monthly" || schedule.frequency === "quarterly") schedule.day = $("#tfDay").value;
+    return schedule;
+  }
+
+  const errorText = (e) => (e.data && e.data.errors ? e.data.errors.map((x) => x.message) : [e.message]);
+
+  function previewSchedule() {
+    clearTimeout(previewSchedule.timer);
+    previewSchedule.timer = setTimeout(async () => {
+      if (!$("#tfPreview")) return;
+      let html;
+      try {
+        const data = await api("POST", "/tasks/schedule-preview", { schedule: formSchedule(), count: 5 });
+        html = `<div>${esc(data.schedule_text)}</div><ol class="preview">${data.next_runs.map((r) => `<li>${esc(r.text)}</li>`).join("")}</ol>`;
+      } catch (e) {
+        html = `<span class="err">${esc(errorText(e).join(", "))}</span>`;
+      }
+      const box = $("#tfPreview");
+      if (box) box.innerHTML = html;
+    }, 300);
+  }
+
+  async function saveTask() {
+    const scope = $("#tfScope").value;
+    const body = {
+      name: $("#tfName").value,
+      instruction: $("#tfInstruction").value,
+      schedule: formSchedule(),
+      document_scope: scope,
+      documents: scope === "selected" ? $("#tfDocs").value.split("\n").map((s) => s.trim()).filter(Boolean) : [],
+      output: $("#tfOutput").value,
+      notify: $("#tfNotify").checked,
+    };
+    const editing = state.formTask;
+    $("#tfSave").disabled = true;
+    $("#tfErrors").innerHTML = "";
+    try {
+      const task = editing ? await api("PUT", taskPath(editing.id), body) : await api("POST", "/tasks", body);
+      toast(editing ? "บันทึกการแก้ไขแล้ว" : "สร้างงานแล้ว");
+      closeTaskForm();
+      await loadTasks();
+      openTask(task.id);
+    } catch (e) {
+      $("#tfErrors").innerHTML = errorText(e).map((m) => `<li>${esc(m)}</li>`).join("");
+      $("#tfSave").disabled = false;
+    }
+  }
+
+  // ---------- department and scope ----------
+  function fillSelect(el, first, items, value) {
+    el.innerHTML = `<option value="">${esc(first)}</option>` +
+      items.map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join("");
+    el.value = value;
+  }
+
+  function setView(dept, scope) {
+    view.dept = dept;
+    view.scope = scope;
+    store("sessionStorage", "devDept", dept);
+    store("sessionStorage", "devScope", scope);
+  }
+
+  function renderAccessNote() {
+    const a = state.access;
+    if (!a) return;
+    const who = a.department ? "ทดสอบในนาม " + a.department : "ไม่พบแผนกของผู้ใช้";
+    $("#accessNote").textContent = !a.visible_scopes.length
+      ? `${who} ไม่มี scope ใน ${a.uc} คำถามจะได้ 403`
+      : view.scope ? `${who} เฉพาะ ${view.scope}` : `${who} เห็น ${a.visible_scopes.length} scope ใน ${a.uc}`;
+  }
+
+  // GET /me: who the backend sees, with the department and roles (the test page's department switch applies)
+  async function loadMe() {
+    const el = $("#me");
+    try {
+      const m = await api("GET", "/me");
+      const who = m.display_name || m.email || m.user_id;
+      const roles = m.roles.length ? m.roles.join(", ") : "ไม่มี";
+      el.className = "status";
+      el.textContent = `ผู้ใช้ ${who}, แผนก ${m.department || "ไม่พบ"}, บทบาท ${roles}` + (m.has_access ? "" : `, ไม่มีสิทธิ์ใน ${m.uc}`);
+    } catch (e) {
+      el.className = "status err";
+      el.textContent = e.status === 404 ? "" : "โหลดข้อมูลผู้ใช้ไม่ได้: " + e.message;
+    }
+  }
+
+  async function loadAccess() {
+    const dept = $("#devDept"), scope = $("#devScope");
+    let a;
+    try {
+      a = await api("GET", "/dev/access");
+    } catch (e) {
+      state.access = null;
+      dept.disabled = scope.disabled = true;
+      $("#accessNote").textContent = e.status === 404
+        ? "backend นี้ไม่เปิดให้สลับแผนก"
+        : "โหลดรายการแผนกไม่ได้: " + e.message;
+      return;
+    }
+    if (view.dept && !a.departments.some((d) => d.code === view.dept)) {
+      setView("", "");  // saved from another backend
+      return loadAccess();
+    }
+    if (view.scope && !a.visible_scopes.includes(view.scope)) setView(view.dept, "");
+    state.access = a;
+    dept.disabled = scope.disabled = false;
+    fillSelect(dept, "ตามตัวตนที่ส่ง", a.departments.map((d) => [d.code, `${d.dept_code} (${d.scopes.length} scope)`]), view.dept);
+    fillSelect(scope, "ทุก scope ที่แผนกเห็น", a.visible_scopes.map((s) => [s, s]), view.scope);
+    renderAccessNote();
+  }
+
+  // ---------- connection ----------
+  async function connect() {
+    const status = $("#status");
+    status.className = "status";
+    status.textContent = "กำลังตรวจสอบ";
+    try {
+      const health = await api("GET", "/health");
+      status.className = "status ok";
+      status.textContent = `เชื่อมต่อแล้ว ${health.uc || ""}`;
+    } catch (e) {
+      status.className = "status err";
+      status.textContent = "เชื่อมต่อไม่ได้: " + e.message;
+      return;
+    }
+    try {
+      await api("GET", "/history/ensure");
+      state.historyOk = true;
+      $("#historyNote").textContent = "";
+    } catch (e) {
+      state.historyOk = false;
+      $("#historyNote").textContent = e.status === 404
+        ? "backend ไม่ได้ตั้งค่าประวัติแชท จะส่งผ่าน /conversation แทน"
+        : "ตรวจประวัติแชทไม่สำเร็จ: " + e.message;
+    }
+    $("#saveHistory").disabled = !state.historyOk;
+    loadMe();
+    loadAccess();
+    refreshLists();
+  }
+
+  // ---------- events ----------
+  $("#base").value = load("localStorage", "base", "");
+  $("#authMode").value = load("localStorage", "authMode", "none");
+  $("#token").value = load("sessionStorage", "token", "");
+  $("#saveHistory").checked = load("localStorage", "saveHistory", "1") === "1";
+  $("#base").addEventListener("change", () => { store("localStorage", "base", $("#base").value.trim()); connect(); });
+  $("#authMode").addEventListener("change", () => store("localStorage", "authMode", $("#authMode").value));
+  $("#token").addEventListener("change", () => store("sessionStorage", "token", $("#token").value.trim()));
+  $("#saveHistory").addEventListener("change", () => store("localStorage", "saveHistory", $("#saveHistory").checked ? "1" : "0"));
+  $("#connect").addEventListener("click", connect);
+  // A new view starts a new chat, so earlier answers from another department are not sent as history
+  $("#devDept").addEventListener("change", () => {
+    setView($("#devDept").value, "");
+    newChat();
+    loadMe();
+    loadAccess();
+  });
+  $("#devScope").addEventListener("change", () => {
+    setView(view.dept, $("#devScope").value);
+    newChat();
+    loadMe();
+    renderAccessNote();
+  });
+  $("#newChat").addEventListener("click", newChat);
+  $("#reloadHistory").addEventListener("click", loadHistory);
+  $("#historyQ").addEventListener("input", () => {
+    clearTimeout(historyTimer);
+    historyTimer = setTimeout(loadHistory, 300);
+  });
+  $("#newTask").addEventListener("click", () => openTaskForm(null));
+  $("#reloadTasks").addEventListener("click", refreshLists);
+  $("#tasks").addEventListener("click", (e) => {
+    const del = e.target.closest(".delete");
+    if (del) return deleteConversation(del.dataset.id);
+    const task = e.target.closest("li[data-task]");
+    if (task) return openTask(task.dataset.task);
+    const conv = e.target.closest("li[data-conv]");
+    if (conv) openConversation(conv.dataset.conv, true);
+  });
+  $("#taskbar").addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-action]");
+    if (btn) taskAction(btn.dataset.action);
+  });
+  $("#send").addEventListener("click", () => send());
+  $("#input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+  });
+
+  $("#messages").addEventListener("click", (e) => {
+    const sample = e.target.closest(".sample");
+    if (sample) return send(sample.textContent);
+    const act = e.target.closest(".act-open");
+    if (act) {
+      e.preventDefault();
+      return openActivity(state.activity.items[Number(act.dataset.n)]);
+    }
+    if (e.target.id === "actReload") return loadActivity();
+    const cite = e.target.closest("a.cite");
+    if (cite) {
+      e.preventDefault();
+      return select(Number(cite.closest(".msg").dataset.idx), Number(cite.dataset.n));
+    }
+    const fb = e.target.closest(".feedback");
+    if (fb) return sendFeedback(Number(fb.dataset.idx), fb.dataset.value);
+    const detail = e.target.closest(".show-detail");
+    if (detail) return select(Number(detail.dataset.idx));
+  });
+  $("#messages").addEventListener("input", (e) => {
+    if (e.target.id !== "actQ") return;
+    state.activity.q = e.target.value.trim();
+    clearTimeout(activityTimer);
+    activityTimer = setTimeout(loadActivity, 300);
+  });
+  $("#messages").addEventListener("change", (e) => {
+    if (e.target.id !== "actDays") return;
+    state.activity.days = e.target.value;
+    loadActivity();
+  });
+  $("#detail").addEventListener("click", (e) => {
+    if (e.target.id === "tfCancel") return closeTaskForm();
+    const btn = e.target.closest(".open-file");
+    if (btn) return openFile(state.messages[state.selected].citations[Number(btn.dataset.n) - 1]);
+    const view = e.target.closest(".open-viewer");
+    if (view) openViewer(state.messages[state.selected].citations[Number(view.dataset.n) - 1]);
+  });
+  $("#detail").addEventListener("change", (e) => {
+    if (e.target.matches("#tfFrequency, #tfScope")) syncTaskForm();
+    if (e.target.matches("#tfFrequency, #tfTime, #tfStart, #tfHoliday, #tfDay, #tfInterval, input[name=tfWeekday]")) previewSchedule();
+  });
+  $("#detail").addEventListener("submit", (e) => {
+    if (e.target.id !== "taskForm") return;
+    e.preventDefault();
+    saveTask();
+  });
+  $("#viewerClose").addEventListener("click", closeViewer);
+  $("#history").addEventListener("click", (e) => {
+    const pin = e.target.closest(".pin");
+    if (pin) return togglePin(pin.dataset.id, !pin.dataset.pinned);
+    const del = e.target.closest(".delete");
+    if (del) return deleteConversation(del.dataset.id);
+    const item = e.target.closest("li[data-id]");
+    if (item) openConversation(item.dataset.id);
+  });
+
+  renderMessages();
+  renderDetail();
+  connect();
+})();
+</script>
+</body>
+</html>

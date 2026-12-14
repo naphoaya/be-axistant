@@ -1,0 +1,47 @@
+{
+  "_note": "สร้างจาก external_website.xlsx ด้วย scripts/websites_from_xlsx.py",
+  "websites": [
+    {
+      "url": "https://www.thaigov.go.th/th/news?category=2629",
+      "name": "เว็บไซต์รัฐบาลไทย",
+      "scope_code": "UC-01-6",
+      "department": "บญญ"
+    },
+    {
+      "url": "https://www.erc.or.th/th/news-release/",
+      "name": "เว็บไซต์ส สำนักงานคณะกรรมการกำกับกิจการพลังงาน (กกพ.)",
+      "scope_code": "UC-01-6",
+      "department": "บญญ"
+    },
+    {
+      "url": "https://www.eppo.go.th/information-services/advertise/ข่าว-สนพ/",
+      "name": "เว็บไซต์ส สำนักงานนโยบายและแผนพลังงาน กระทรวงพลังงาน (สนพ.)",
+      "scope_code": "UC-01-6",
+      "department": "บญญ"
+    },
+    {
+      "url": "https://www.energynewscenter.com/category/ข่าว",
+      "name": "เว็บไซต์ศูนย์ข่าวพลังงาน Energy news center",
+      "scope_code": "UC-01-6",
+      "department": "บญญ"
+    },
+    {
+      "url": "https://www.thansettakij.com/category/economy/energy",
+      "name": "เว็บไซต์ข่าวฐานเศรษฐกิจ หมวดพลังงาน",
+      "scope_code": "UC-01-6",
+      "department": "บญญ"
+    },
+    {
+      "url": "https://thaipublica.org/",
+      "name": "เว็บไซต์ข่าวไทยพับลิก้า (ThaiPublica)",
+      "scope_code": "UC-01-6",
+      "department": "บญญ"
+    },
+    {
+      "url": "https://www.bangkokbiznews.com/economics",
+      "name": "เว็บไซต์ข่าวกรุงเทพธุรกิจ หมวดเศรษฐกิจ",
+      "scope_code": "UC-01-6",
+      "department": "บญญ"
+    }
+  ]
+}

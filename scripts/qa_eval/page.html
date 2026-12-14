@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ทดสอบถามตอบ Q&amp;A</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --line: #dfe3e8; --text: #1d2430; --muted: #5f6b7a;
+    --accent: #0b5cad; --accent-soft: #e6f0fa; --danger: #b42318; --code: #f1f3f5;
+    --passed: #e2efda; --partial: #fff2cc; --notpass: #fce4d6; --discuss: #ddebf7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12161c; --panel: #1a2029; --line: #2c3542; --text: #e4e8ee; --muted: #9aa5b4;
+      --accent: #5aa2f0; --accent-soft: #1d3150; --danger: #f2797a; --code: #232b36;
+      --passed: #20402a; --partial: #463d17; --notpass: #4a2a22; --discuss: #1d3550;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 14px/1.55 "Segoe UI", "Noto Sans Thai", "Leelawadee UI", system-ui, sans-serif;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  .app { display: grid; grid-template-columns: 320px minmax(0, 1fr); height: 100vh; }
+  aside { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 16px; }
+  main { overflow-y: auto; padding: 16px 24px 40px; }
+  h1 { font-size: 17px; margin: 0 0 2px; }
+  h2 { font-size: 13px; margin: 18px 0 6px; color: var(--muted); font-weight: 600; }
+  h3 { font-size: 14px; margin: 22px 0 8px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 3px; }
+  input[type=text], select {
+    width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg);
+  }
+  input[type=file] { font-size: 12px; width: 100%; }
+  .btn {
+    border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 5px 12px; cursor: pointer;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.small { padding: 2px 8px; font-size: 12px; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .row { display: flex; gap: 6px; align-items: center; }
+  .wrap { flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 0; }
+  .check { display: flex; gap: 6px; align-items: flex-start; font-size: 13px; margin: 4px 0; color: var(--text); }
+  .check input { margin-top: 4px; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .err { color: var(--danger); font-size: 12px; white-space: pre-wrap; }
+  .box { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-top: 8px; background: var(--bg); }
+  body.readonly .write { display: none !important; }
+  .sheets .count { color: var(--muted); font-size: 12px; margin-left: auto; white-space: nowrap; }
+  .actions { display: grid; gap: 6px; margin-top: 12px; }
+  .steps { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .table-wrap { overflow-x: auto; }
+  td.name { white-space: nowrap; }
+  @media (max-width: 1000px) { .app { grid-template-columns: 270px minmax(0, 1fr); } main { padding: 12px; } }
+  pre#log {
+    background: var(--code); border-radius: 6px; padding: 8px; font: 11.5px/1.45 Consolas, monospace;
+    max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-word; margin: 6px 0 0;
+  }
+  ul.files { list-style: none; padding: 0; margin: 0; }
+  ul.files li { margin: 2px 0; }
+  a { color: var(--accent); }
+  .progress { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin: 6px 0 2px; }
+  .progress div { height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; background: var(--panel); }
+  th, td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+  th { background: var(--code); font-weight: 600; white-space: nowrap; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  tr.total td { font-weight: 600; }
+  tbody.results tr.item { cursor: pointer; }
+  tbody.results tr.item:hover td { background: var(--accent-soft); }
+  tr.open td { background: var(--accent-soft); }
+  td.v-Passed { background: var(--passed); }
+  td.v-Partial { background: var(--partial); }
+  th.group { text-align: center; background: var(--partial); }
+  th.sub { white-space: normal; min-width: 86px; font-weight: 500; }
+  td.v-NotPass { background: var(--notpass); }
+  td.v-NeedDiscussion { background: var(--discuss); }
+  .changed { font-weight: 600; }
+  .detail { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 6px 2px; }
+  .detail .full { grid-column: 1 / -1; }
+  .detail h4 { margin: 0 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
+  .text { white-space: pre-wrap; word-break: break-word; }
+  .doc { margin: 0 0 8px; }
+  .doc .path { font-family: Consolas, monospace; font-size: 12px; word-break: break-all; }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; margin-bottom: 8px; }
+  .filters > div { min-width: 150px; }
+  .filters label { margin-top: 0; }
+  .empty { color: var(--muted); margin: 40px auto; max-width: 620px; }
+  .tag { border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; font-size: 12px; white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <h1>ทดสอบถามตอบจากไฟล์ Q&amp;A</h1>
+    <div class="muted">ถามผ่าน /conversation ให้คะแนนเทียบคำตอบในไฟล์ ตรวจเอกสารอ้างอิง แล้วสร้างรายงาน Excel</div>
+
+    <label for="run">รอบทดสอบ</label>
+    <div class="row">
+      <select id="run" class="grow"></select>
+      <button class="btn small write" id="toggleNew" type="button">รอบใหม่</button>
+    </div>
+
+    <form id="newRun" class="box write" hidden>
+      <label for="runName">ชื่อรอบ</label>
+      <input type="text" id="runName">
+      <label for="file">ไฟล์ Q&amp;A (เลือกไฟล์ หรือใช้ path ด้านล่าง)</label>
+      <input type="file" id="file" accept=".xlsx,.xlsm">
+      <label for="workbook">Path ของไฟล์บนเครื่องนี้</label>
+      <input type="text" id="workbook">
+      <label for="prefix">อ่านเฉพาะ sheet ที่ขึ้นต้นด้วย</label>
+      <input type="text" id="prefix">
+      <div class="row" style="margin-top:10px">
+        <button class="btn primary" type="submit">สร้างรอบและอ่านคำถาม</button>
+        <button class="btn" type="button" id="cancelNew">ยกเลิก</button>
+      </div>
+      <div class="err" id="newError"></div>
+    </form>
+
+    <div class="write">
+    <h2>Sheet ที่จะถาม</h2>
+    <div id="sheets" class="sheets"></div>
+
+    <h2>ถามข้อไหน</h2>
+    <label class="check"><input type="radio" name="mode" value="new" checked> เฉพาะข้อที่ยังไม่ได้ถาม</label>
+    <label class="check"><input type="radio" name="mode" value="failed"> ถามใหม่ข้อที่ได้ Partial หรือ Not Pass</label>
+    <label class="check"><input type="radio" name="mode" value="all"> ถามใหม่ทุกข้อใน sheet ที่เลือก</label>
+    <label class="check"><input type="checkbox" id="entra" checked> เรียกโมเดลด้วยสิทธิ์ az login (Entra ID)</label>
+    </div>
+
+    <div class="actions write">
+      <button class="btn primary" id="runAll" type="button">ทดสอบและสร้างรายงาน</button>
+      <div class="steps">
+        <button class="btn small" data-step="ask" type="button">ถาม</button>
+        <button class="btn small" data-step="grade" type="button">ให้คะแนน</button>
+        <button class="btn small" data-step="docs" type="button">ตรวจเอกสาร</button>
+        <button class="btn small" data-step="report" type="button">สร้างรายงาน</button>
+      </div>
+      <button class="btn" id="stop" type="button">หยุด</button>
+      <div class="muted">ให้คะแนนเฉพาะคำตอบที่ยังไม่ได้ให้หรือถามใหม่ ส่วนตรวจเอกสารและสร้างรายงานทำกับทั้งรอบ</div>
+    </div>
+
+    <h2>รายงาน</h2>
+    <ul class="files" id="reports"></ul>
+
+    <div class="write">
+    <h2>สถานะ</h2>
+    <div id="jobStatus" class="muted">ยังไม่ได้เริ่มงาน</div>
+    <pre id="log" hidden></pre>
+    </div>
+    <div class="err" id="actionError"></div>
+  </aside>
+
+  <main id="main">
+    <div class="empty" id="empty">ยังไม่มีรอบทดสอบ กด รอบใหม่ เพื่ออ่านคำถามจากไฟล์ Q&amp;A</div>
+    <div id="content" hidden>
+      <div class="row wrap" style="justify-content:space-between">
+        <div>
+          <div style="font-size:16px;font-weight:600" id="runTitle"></div>
+          <div class="muted" id="runInfo"></div>
+        </div>
+        <div style="min-width:240px">
+          <label for="compare">เทียบกับรอบ</label>
+          <select id="compare"><option value="">ไม่เทียบ</option></select>
+        </div>
+      </div>
+      <div class="progress"><div id="bar"></div></div>
+      <div class="muted" id="progressText"></div>
+
+      <h3>สรุปราย sheet</h3>
+      <div class="table-wrap">
+        <table>
+          <thead id="summaryHead"></thead>
+          <tbody id="summaryBody"></tbody>
+        </table>
+      </div>
+
+      <h3>ผลตรวจเอกสารอ้างอิง</h3>
+      <div class="muted" id="docInfo"></div>
+      <div class="table-wrap">
+        <table id="docTable" style="margin-top:6px">
+          <thead><tr><th>ผลตรวจเอกสาร</th><th class="num">ทั้งหมด</th><th class="num">Passed</th><th class="num">Partial</th>
+            <th class="num">Not Pass</th><th class="num">Need Discussion</th><th class="num">ยังไม่ให้คะแนน</th></tr></thead>
+          <tbody id="docBody"></tbody>
+        </table>
+      </div>
+
+      <h3>ผลรายข้อ</h3>
+      <div class="filters">
+        <div><label for="fSheet">Sheet</label><select id="fSheet"></select></div>
+        <div><label for="fVerdict">ผลประเมิน</label><select id="fVerdict"></select></div>
+        <div><label for="fDoc">ผลตรวจเอกสาร</label><select id="fDoc"></select></div>
+        <div class="grow"><label for="fText">ค้นคำ</label><input type="text" id="fText" placeholder="คำถาม คำตอบ หรือชื่อเอกสาร"></div>
+        <label class="check" id="fChangedWrap" hidden><input type="checkbox" id="fChanged"> เฉพาะข้อที่ผลต่างจากรอบเทียบ</label>
+      </div>
+      <div class="muted" id="resultCount"></div>
+      <div class="table-wrap">
+        <table>
+          <thead id="resultHead"></thead>
+          <tbody id="resultBody" class="results"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+const VERDICTS = ["Passed", "Partial", "Not Pass", "Need Discussion"];
+const SOURCE_TH = { match: "ตรง", partial: "ตรงบางส่วน", mismatch: "ไม่ตรง", none: "ไม่มีอ้างอิง", "n/a": "ไม่ได้ระบุเอกสาร" };
+const STEP_TH = { extract: "อ่านคำถาม", ask: "ถาม", grade: "ให้คะแนน", docs: "ตรวจเอกสาร", report: "สร้างรายงาน" };
+const STATUS_TH = { running: "กำลังทำงาน", done: "เสร็จแล้ว", failed: "ไม่สำเร็จ", stopped: "หยุดแล้ว" };
+const $ = (id) => document.getElementById(id);
+
+let runs = [], detail = null, compareDetail = null, job = null, logNext = 0, polling = null, openKeys = new Set();
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") node.className = v;
+    else if (k === "text") node.textContent = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children.flat()) if (c !== null && c !== undefined) node.append(c instanceof Node ? c : String(c));
+  return node;
+}
+const verdictClass = (v) => v ? "v-" + v.replace(/\s+/g, "") : "";
+const KINDS = ["source", "answer"];
+const kindLabel = (k) => (detail && detail.partial_kinds && detail.partial_kinds[k]) || k;
+// "Partial: ตอบถูก citation ผิด" and the like; other verdicts as they are
+const verdictText = (r) => r.verdict === "Partial" && r.partial_kind ? `Partial: ${kindLabel(r.partial_kind)}` : r.verdict;
+const pct = (a, b) => b ? Math.round(100 * a / b) + "%" : "-";
+
+// Folder the page is served from: "" locally, "/qa" when the backend serves it
+const BASE = location.pathname.replace(/\/[^/]*$/, "");
+
+async function api(path, options = {}) {
+  const response = await fetch(BASE + path, options);
+  if (response.status === 401) location.reload();  // the sign-in has expired: show the password page
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.error || response.statusText);
+  return body;
+}
+
+// ------------------------------------------------------------ runs
+
+async function loadState(selectRun) {
+  const state = await api("/api/state?since=" + logNext);
+  runs = state.runs;
+  document.body.classList.toggle("readonly", !!state.read_only);
+  $("workbook").value ||= state.defaults.workbook;
+  $("prefix").value ||= state.defaults.prefix;
+  $("runName").dataset.default = state.defaults.run;
+  const current = selectRun || $("run").value || localStorage.getItem("qa-run") || (runs[0] && runs[0].name);
+  $("run").replaceChildren(...runs.map((r) => el("option", { value: r.name, text: `${r.name}  (${r.answered}/${r.questions})` })));
+  if (runs.some((r) => r.name === current)) $("run").value = current;
+  const compare = $("compare").value;
+  $("compare").replaceChildren(el("option", { value: "", text: "ไม่เทียบ" }),
+    ...runs.filter((r) => r.name !== $("run").value).map((r) => el("option", { value: r.name, text: r.name })));
+  if ([...$("compare").options].some((o) => o.value === compare)) $("compare").value = compare;
+  $("empty").hidden = runs.length > 0;
+  $("content").hidden = runs.length === 0;
+  if (state.job) applyJob(state.job);
+  if (runs.length) {
+    await loadRun();
+  } else if (!state.read_only) {
+    $("newRun").hidden = false;
+    prepareNewRun();
+  }
+}
+
+async function loadRun() {
+  const name = $("run").value;
+  if (!name) return;
+  localStorage.setItem("qa-run", name);
+  detail = await api("/api/runs/" + encodeURIComponent(name));
+  const compare = $("compare").value;
+  compareDetail = compare ? await api("/api/runs/" + encodeURIComponent(compare)).catch(() => null) : null;
+  render();
+}
+
+function prepareNewRun() {
+  $("runName").value = $("runName").dataset.default || "";
+  $("newError").textContent = "";
+}
+
+// ------------------------------------------------------------ render
+
+function render() {
+  if (!detail) return;
+  $("runTitle").textContent = "รอบ " + detail.name;
+  $("runInfo").textContent = `ไฟล์ ${detail.source || "-"}  sheet ที่ขึ้นต้นด้วย ${detail.prefix || "-"}  อ่านคำถามเมื่อ ${(detail.extracted_at || "").replace("T", " ")}`;
+  const answered = detail.rows.filter((r) => r.answer).length;
+  const graded = detail.rows.filter((r) => r.verdict && r.graded_current).length;
+  $("bar").style.width = pct(answered, detail.rows.length) === "-" ? "0" : pct(answered, detail.rows.length);
+  $("progressText").textContent = `ตอบแล้ว ${answered} จาก ${detail.rows.length} ข้อ  ให้คะแนนคำตอบล่าสุดแล้ว ${graded} ข้อ`;
+  renderSheets();
+  renderSummary();
+  renderDocs();
+  renderFilters();
+  renderResults();
+  $("reports").replaceChildren(...(detail.reports.length ? detail.reports.map((name) => el("li", {},
+    el("a", { href: `${BASE}/api/runs/${encodeURIComponent(detail.name)}/files/${encodeURIComponent(name)}`, text: name })))
+    : [el("li", { class: "muted", text: "ยังไม่มีรายงาน" })]));
+}
+
+function renderSheets() {
+  const before = new Map([...document.querySelectorAll("#sheets input")].map((i) => [i.value, i.checked]));
+  const items = detail.sheets.map((s) => {
+    const rows = detail.rows.filter((r) => r.sheet === s.sheet);
+    const passed = rows.filter((r) => r.verdict === "Passed").length;
+    return el("label", { class: "check" },
+      el("input", { type: "checkbox", value: s.sheet, checked: before.has(s.sheet) ? before.get(s.sheet) : true }),
+      el("span", { class: "grow", text: s.sheet }),
+      el("span", { class: "count", text: `${rows.filter((r) => r.answer).length}/${s.count} ผ่าน ${passed}` }));
+  });
+  const all = el("label", { class: "check" }, el("input", { type: "checkbox", id: "allSheets", checked: true,
+    onchange: (e) => document.querySelectorAll("#sheets input[value]").forEach((i) => (i.checked = e.target.checked)) }),
+    el("span", { class: "muted", text: "เลือกทั้งหมด" }));
+  $("sheets").replaceChildren(all, ...items);
+}
+
+function sheetStats(rows) {
+  const count = (v) => rows.filter((r) => r.verdict === v).length;
+  const times = rows.map((r) => r.seconds).filter((s) => typeof s === "number");
+  return {
+    count: rows.length, answered: rows.filter((r) => r.answer).length,
+    verdicts: VERDICTS.map(count), match: rows.filter((r) => r.source === "match").length,
+    kinds: KINDS.map((k) => rows.filter((r) => r.verdict === "Partial" && r.partial_kind === k).length),
+    time: times.length ? (times.reduce((a, b) => a + b, 0) / times.length).toFixed(1) : "-",
+  };
+}
+
+function renderSummary() {
+  const comparing = !!compareDetail;
+  // Partial spans its total and one column per kind; every other heading spans both header rows
+  const tall = (t, cls) => el("th", { class: cls, rowspan: 2, text: t });
+  $("summaryHead").replaceChildren(
+    el("tr", {},
+      ["Sheet", "Scope"].map((t) => tall(t)),
+      ["คำถาม", "ตอบแล้ว", "Passed"].map((t) => tall(t, "num")),
+      el("th", { class: "group", colspan: 1 + KINDS.length, text: "Partial" }),
+      ["Not Pass", "Need Discussion", "% Passed", "% Passed ไม่นับ Need Discussion", "อ้างอิงเอกสารตรง", "เวลาเฉลี่ย (วินาที)"]
+        .map((t) => tall(t, "num")),
+      comparing ? tall("Passed รอบเทียบ", "num") : null),
+    el("tr", {}, ["รวม", ...KINDS.map(kindLabel)].map((t) => el("th", { class: "num sub", text: t }))));
+  const lines = detail.sheets.map((s) => ({ sheet: s.sheet, scope: s.scope, rows: detail.rows.filter((r) => r.sheet === s.sheet) }));
+  lines.push({ sheet: "รวม", scope: "", rows: detail.rows, total: true });
+  $("summaryBody").replaceChildren(...lines.map((line) => {
+    const s = sheetStats(line.rows);
+    const passed = s.verdicts[0], discuss = s.verdicts[3];
+    let compareCell = null;
+    if (comparing) {
+      const keys = new Set(line.rows.map((r) => r.key));
+      const before = compareDetail.rows.filter((r) => keys.has(r.key) && r.verdict === "Passed").length;
+      compareCell = el("td", { class: "num", text: `${before} (${passed - before >= 0 ? "+" : ""}${passed - before})` });
+    }
+    return el("tr", { class: line.total ? "total" : "" },
+      el("td", { class: "name", text: line.sheet }), el("td", { class: "name", text: line.scope }),
+      [s.count, s.answered, s.verdicts[0], s.verdicts[1], ...s.kinds, s.verdicts[2], s.verdicts[3],
+        pct(passed, s.count), pct(passed, s.count - discuss), s.match, s.time]
+        .map((v) => el("td", { class: "num", text: v })), compareCell);
+  }));
+}
+
+function renderDocs() {
+  const labels = detail.document_labels.summary;
+  const meta = detail.documents || {};
+  const checked = detail.rows.filter((r) => r.documents);
+  $("docTable").hidden = checked.length === 0;
+  $("docInfo").textContent = checked.length
+    ? `ตรวจเมื่อ ${(meta.checked_at || "").replace("T", " ")} จาก index ${meta.index} (${meta.index_files} ไฟล์)` +
+      (meta.source_folder ? ` และโฟลเดอร์ต้นทาง ${meta.source_folder} (${meta.source_files} ไฟล์)` : " ไม่ได้ตรวจโฟลเดอร์ต้นทาง") +
+      " กดแถวในตารางผลรายข้อเพื่อดูชื่อไฟล์และ path"
+    : "ยังไม่ได้ตรวจเอกสาร กด ตรวจเอกสาร";
+  $("docBody").replaceChildren(...labels.map(([code, label]) => {
+    const rows = checked.filter((r) => r.documents.code === code);
+    if (!rows.length) return null;
+    const cells = [rows.length, ...VERDICTS.map((v) => rows.filter((r) => r.verdict === v).length), rows.filter((r) => !r.verdict).length];
+    return el("tr", { class: "item", style: "cursor:pointer", title: "แสดงเฉพาะข้อเหล่านี้",
+      onclick: () => { $("fDoc").value = code; renderResults(); $("resultHead").scrollIntoView({ behavior: "smooth" }); } },
+      el("td", { text: label }), cells.map((c) => el("td", { class: "num", text: c })));
+  }).filter(Boolean));
+}
+
+function setOptions(select, options) {
+  const value = select.value;
+  select.replaceChildren(...options.map(([v, t]) => el("option", { value: v, text: t })));
+  if (options.some(([v]) => v === value)) select.value = value;
+}
+
+function renderFilters() {
+  setOptions($("fSheet"), [["", "ทุก sheet"], ...detail.sheets.map((s) => [s.sheet, s.sheet])]);
+  setOptions($("fVerdict"), [["", "ทั้งหมด"], ["notPassed", "ยังไม่ผ่าน (Partial, Not Pass)"],
+    ...VERDICTS.flatMap((v) => v === "Partial" ? [[v, "Partial ทั้งหมด"], ...KINDS.map((k) => ["partial:" + k, "Partial: " + kindLabel(k)])] : [[v, v]]),
+    ["none", "ยังไม่ให้คะแนน"]]);
+  setOptions($("fDoc"), [["", "ทั้งหมด"], ...detail.document_labels.summary]);
+  $("fChangedWrap").hidden = !compareDetail;
+}
+
+function filtered() {
+  const sheet = $("fSheet").value, verdict = $("fVerdict").value, doc = $("fDoc").value;
+  const text = $("fText").value.trim().toLowerCase();
+  const before = compareDetail ? new Map(compareDetail.rows.map((r) => [r.key, r])) : null;
+  return detail.rows.filter((r) => {
+    if (sheet && r.sheet !== sheet) return false;
+    if (verdict === "notPassed" && !["Partial", "Not Pass"].includes(r.verdict)) return false;
+    if (verdict === "none" && r.verdict) return false;
+    if (verdict.startsWith("partial:") && !(r.verdict === "Partial" && r.partial_kind === verdict.slice(8))) return false;
+    if (verdict && !["notPassed", "none"].includes(verdict) && !verdict.startsWith("partial:") && r.verdict !== verdict) return false;
+    if (doc && (!r.documents || r.documents.code !== doc)) return false;
+    if (before && $("fChanged").checked && verdictText(before.get(r.key) || {}) === verdictText(r)) return false;
+    if (text && ![r.question, r.answer, r.doc, r.expected].some((t) => (t || "").toLowerCase().includes(text))) return false;
+    return true;
+  });
+}
+
+function renderResults() {
+  const rows = filtered();
+  const before = compareDetail ? new Map(compareDetail.rows.map((r) => [r.key, r])) : null;
+  $("resultCount").textContent = `${rows.length} ข้อ  กดที่แถวเพื่อดูคำตอบ เอกสารที่อ้างอิง และไฟล์ในระบบ`;
+  $("resultHead").replaceChildren(el("tr", {},
+    ["Sheet", "แถว", "คำถาม", "ผลประเมิน", before ? "รอบเทียบ" : null, "อ้างอิงเอกสาร", "ตรวจเอกสาร", "เวลา"]
+      .filter(Boolean).map((t) => el("th", { text: t }))));
+  const cols = before ? 8 : 7;
+  const body = [];
+  for (const r of rows) {
+    const old = before ? before.get(r.key) || {} : null;
+    const changed = old && verdictText(old) !== verdictText(r);
+    const verdict = r.verdict ? verdictText(r) + (r.graded_current ? "" : " (คำตอบเปลี่ยน)") : (r.answer ? "ยังไม่ให้คะแนน" : (r.error ? "ตอบไม่สำเร็จ" : "ยังไม่ได้ถาม"));
+    const tr = el("tr", { class: "item" + (openKeys.has(r.key) ? " open" : ""), onclick: () => {
+      openKeys.has(r.key) ? openKeys.delete(r.key) : openKeys.add(r.key); renderResults(); } },
+      el("td", { text: r.sheet }), el("td", { class: "num", text: r.row }), el("td", { text: r.question }),
+      el("td", { class: verdictClass(r.verdict) + (changed ? " changed" : ""), text: verdict }),
+      before ? el("td", { class: verdictClass(old.verdict), text: verdictText(old) || "-" }) : null,
+      el("td", { text: SOURCE_TH[r.source] || "" }),
+      el("td", { text: r.documents ? r.documents.label : "" }),
+      el("td", { class: "num", text: r.seconds ?? "" }));
+    body.push(tr);
+    if (openKeys.has(r.key)) body.push(el("tr", {}, el("td", { colspan: cols }, detailView(r, old))));
+  }
+  $("resultBody").replaceChildren(...body);
+}
+
+function section(title, ...content) {
+  return el("div", {}, el("h4", { text: title }), ...content);
+}
+
+function citationText(c) {
+  if (c.url && !c.filepath) return `${c.title || ""} ${c.url}`.trim();
+  const where = [c.page && c.page !== "None" ? "หน้า " + c.page : null, c.sheet ? `sheet ${c.sheet} ${c.cell || ""}`.trim() : null].filter(Boolean);
+  return (c.filepath || c.title) + (where.length ? ` (${where.join(", ")})` : "");
+}
+
+function detailView(r, old) {
+  const how = detail.document_labels.how;
+  const docs = r.documents ? r.documents.items.map((item) => el("div", { class: "doc" },
+    el("div", {}, el("b", { text: item.text || "-" })),
+    el("div", { text: item.label + (item.kind === "file" && item.status === "in_scope" && item.asked !== false
+      ? (item.cited ? " AI อ้างอิงไฟล์นี้" : " แต่ AI ไม่ได้อ้างอิง") : "") +
+      (item.how && item.how !== "name" ? ` (จับคู่จาก${how[item.how]})` : "") }),
+    ...(item.files || []).map((f) => el("div", { class: "path",
+      text: `${f.index_path || f.path}  [${f.scopes.length ? f.scopes.join(", ") : "ไม่อยู่ใน index"}]` })),
+  )) : [el("div", { class: "muted", text: "ยังไม่ได้ตรวจเอกสาร" })];
+  const agent = r.agent || {};
+  return el("div", { class: "detail" },
+    section("คำถาม", el("div", { class: "text", text: r.question + (r.history_from_row ? `\n(ถามต่อจากแถว ${r.history_from_row})` : "") })),
+    section("เอกสารตามไฟล์ Q&A", el("div", { class: "text", text: [r.doc, r.page && "Page " + r.page].filter(Boolean).join("\n") || "-" })),
+    section("คำตอบในไฟล์ Q&A", el("div", { class: "text", text: r.expected || "-" }),
+      r.remark ? el("div", { class: "muted text", text: "หมายเหตุผู้ใช้: " + r.remark }) : null),
+    section("คำตอบของระบบ", el("div", { class: "text", text: r.answer || r.error || "-" }),
+      el("div", { class: "muted", text: [agent.intent, (agent.skills || []).join(", ")].filter(Boolean).join(" / ") })),
+    section("เอกสารที่ระบบอ้างอิง", el("div", { class: "text", text: r.citations.map((c, i) => `[doc${i + 1}] ${citationText(c)}`).join("\n") || "-" })),
+    section("ผลประเมิน", el("div", { class: "text", text: r.verdict
+      ? `${verdictText(r)}  คะแนน ${r.correctness ?? "-"}  อ้างอิงเอกสาร${SOURCE_TH[r.source] || "-"}${r.issue ? "  " + r.issue : ""}` +
+        (r.grader_verdict && r.grader_verdict !== r.verdict ? `\nผลตรวจเนื้อหาเป็น ${r.grader_verdict} ${
+          r.partial_kind !== "answer" ? "และอ้างอิงเอกสารไม่ตรงกับไฟล์ Q&A"
+          : r.source === "n/a" ? "และไฟล์ Q&A ไม่ได้ระบุเอกสาร" : "แต่อ้างอิงเอกสารตรงกับไฟล์ Q&A"} จึงนับเป็น ${verdictText(r)}` : "") +
+        `\n${r.reason || ""}` : "-" }),
+      old && old.verdict ? el("div", { class: "muted text", text: `รอบเทียบ: ${verdictText(old)}\n${old.reason || ""}` }) : null),
+    el("div", { class: "full" }, el("h4", { text: "ตรวจเอกสาร: ชื่อเอกสารในไฟล์ Q&A และไฟล์ที่พบในระบบ" }), ...docs),
+  );
+}
+
+// ------------------------------------------------------------ jobs
+
+function busy() { return job && job.status === "running"; }
+
+function applyJob(state, reset) {
+  if (!state) return;
+  const was = job && job.status;
+  if (reset || !job || state.started !== job.started) { $("log").textContent = ""; }
+  job = state;
+  logNext = state.next;
+  if (state.log.length) {
+    const atBottom = $("log").scrollTop + $("log").clientHeight >= $("log").scrollHeight - 20;
+    $("log").textContent += state.log.join("\n") + "\n";
+    if (atBottom) $("log").scrollTop = $("log").scrollHeight;
+  }
+  $("log").hidden = false;
+  const steps = state.steps.map((s) => STEP_TH[s]).join(", ");
+  $("jobStatus").textContent = `รอบ ${state.run}: ${steps}  ${STATUS_TH[state.status] || state.status}` +
+    (state.step ? `  (กำลัง${STEP_TH[state.step]})` : "");
+  $("jobStatus").className = state.status === "failed" ? "err" : "muted";
+  document.querySelectorAll("#runAll, [data-step], #newRun button[type=submit]").forEach((b) => (b.disabled = busy()));
+  $("stop").disabled = !busy();
+  if (busy() && !polling) polling = setInterval(poll, 1500);
+  if (!busy() && polling) { clearInterval(polling); polling = null; }
+  if (was === "running" && state.status !== "running") loadState(state.run);
+}
+
+let ticks = 0;
+async function poll() {
+  try {
+    const state = await api("/api/job?since=" + logNext);
+    applyJob(state);
+    if (busy() && ++ticks % 3 === 0 && detail && state.run === detail.name) await loadRun();
+  } catch (e) { $("actionError").textContent = e.message; }
+}
+
+async function startSteps(steps) {
+  $("actionError").textContent = "";
+  const only = [...document.querySelectorAll("#sheets input[value]")].filter((i) => i.checked).map((i) => i.value);
+  if (steps.includes("ask") && !only.length) { $("actionError").textContent = "เลือก sheet อย่างน้อยหนึ่ง sheet"; return; }
+  const all = only.length === detail.sheets.length;
+  try {
+    const state = await api(`/api/runs/${encodeURIComponent(detail.name)}/jobs`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ steps, only: all ? [] : only, mode: document.querySelector("input[name=mode]:checked").value,
+        entra: $("entra").checked }),
+    });
+    logNext = 0;
+    applyJob(state, true);
+  } catch (e) { $("actionError").textContent = e.message; }
+}
+
+$("runAll").onclick = () => startSteps(["ask", "grade", "docs", "report"]);
+document.querySelectorAll("[data-step]").forEach((b) => (b.onclick = () => startSteps([b.dataset.step])));
+$("stop").onclick = async () => {
+  try { applyJob(await api("/api/job/stop", { method: "POST" })); } catch (e) { $("actionError").textContent = e.message; }
+};
+$("run").onchange = () => { openKeys.clear(); loadState($("run").value); };
+$("compare").onchange = loadRun;
+["fSheet", "fVerdict", "fDoc", "fChanged"].forEach((id) => ($(id).onchange = renderResults));
+$("fText").oninput = renderResults;
+$("toggleNew").onclick = () => { $("newRun").hidden = !$("newRun").hidden; prepareNewRun(); };
+$("cancelNew").onclick = () => ($("newRun").hidden = true);
+$("newRun").onsubmit = async (e) => {
+  e.preventDefault();
+  const form = new FormData();
+  form.append("name", $("runName").value.trim());
+  form.append("prefix", $("prefix").value.trim());
+  form.append("workbook", $("workbook").value.trim());
+  if ($("file").files[0]) form.append("file", $("file").files[0]);
+  try {
+    const state = await api("/api/runs", { method: "POST", body: form });
+    $("newRun").hidden = true;
+    logNext = 0;
+    applyJob(state, true);
+  } catch (err) { $("newError").textContent = err.message; }
+};
+
+loadState().catch((e) => ($("actionError").textContent = e.message));
+</script>
+</body>
+</html>

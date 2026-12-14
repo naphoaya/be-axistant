@@ -1,0 +1,7 @@
+-r requirements.txt
+pytest==9.2.0
+pytest-asyncio==1.5.0
+truststore==0.10.5
+openpyxl==3.1.5  # scripts/websites_from_xlsx.py
+pyyaml==6.0.4  # tests read docs/openapi.yaml
+openapi-spec-validator==0.7.2  # tests check docs/openapi.yaml

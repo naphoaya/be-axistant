@@ -1,0 +1,16 @@
+{
+  "workbook": "../Q&A for UC01_Accounting_Template.xlsx",
+  "sheet_prefix": "MVP",
+  "source_folder": "../Vendor",
+  "sheets": {},
+  "follow_ups": [
+    {"sheet": "MVP UC01-6 บก.บญญ.", "row": 6, "after_row": 5},
+    {"sheet": "MVP UC01-6 บก.บญญ.", "row": 13, "after_row": 12},
+    {"sheet": "MVP UC01-8 ชก.บบญ.", "row": 12, "after_row": 11}
+  ],
+  "document_aliases": [
+    {"name": "NGV Sales report", "files": ["202512.xlsx", "202605.xlsx", "202610.xlsx"]},
+    {"name": "รายชื่อพนักงาน GBS 2026_09_16", "files": ["202609.xlsx"]},
+    {"name": "ไฟล์วิเคราะห์ FX ซื้อก๊าซ Actual_Apr26", "files": ["202604.xlsx"]}
+  ]
+}

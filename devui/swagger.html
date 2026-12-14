@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AXISTant API</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css">
+<style>
+  body { margin: 0; }
+  .missing { font-family: sans-serif; max-width: 640px; margin: 40px auto; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div id="swagger-ui"></div>
+<script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+<script>
+  // Relative, so the page also works when the backend is served under a path prefix
+  if (window.SwaggerUIBundle) {
+    window.ui = SwaggerUIBundle({
+      url: "openapi.yaml",
+      dom_id: "#swagger-ui",
+      deepLinking: true,
+      persistAuthorization: false,
+    });
+  } else {
+    document.getElementById("swagger-ui").innerHTML =
+      '<div class="missing">โหลด Swagger UI จาก cdn.jsdelivr.net ไม่ได้ ' +
+      'เปิด <a href="openapi.yaml">openapi.yaml</a> ใน Swagger Editor หรือ Postman แทนได้</div>';
+  }
+</script>
+</body>
+</html>

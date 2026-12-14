@@ -1,0 +1,13 @@
+.venv/
+venv/
+.env
+dev.env
+__pycache__/
+.pytest_cache/
+.coverage
+htmlcov/
+coverage.xml
+.ipynb_checkpoints/
+
+# Q&A test results (answers quote internal documents)
+qa_results/

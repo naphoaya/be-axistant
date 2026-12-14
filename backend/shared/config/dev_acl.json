@@ -1,0 +1,746 @@
+{
+  "_note": "สร้างจาก config_seed.xlsx สำหรับทดสอบในเครื่องเท่านั้น ระบบจริงอ่านจาก Cosmos DB container config",
+  "cfg_department": [
+    {
+      "dept_code": "บบญ",
+      "code_prefix": "2010",
+      "parent_dept_code": "ผชญ",
+      "is_active": true
+    },
+    {
+      "dept_code": "บญญ",
+      "code_prefix": "2020",
+      "parent_dept_code": "ผชญ",
+      "is_active": true
+    },
+    {
+      "dept_code": "บรญ",
+      "code_prefix": "2030",
+      "parent_dept_code": "ผชญ",
+      "is_active": true
+    },
+    {
+      "dept_code": "บผญ",
+      "code_prefix": "2040",
+      "parent_dept_code": "ผชญ",
+      "is_active": true
+    },
+    {
+      "dept_code": "ผชญ",
+      "code_prefix": "2000",
+      "parent_dept_code": null,
+      "is_active": true
+    }
+  ],
+  "cfg_scope_dept": [
+    {
+      "scope_code": "UC-01-1",
+      "uc_code": "UC-01",
+      "dept_code": "บผญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-2",
+      "uc_code": "UC-01",
+      "dept_code": "บผญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-3",
+      "uc_code": "UC-01",
+      "dept_code": "บผญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-4",
+      "uc_code": "UC-01",
+      "dept_code": "บผญ",
+      "default_role_code": null,
+      "is_mvp": true
+    },
+    {
+      "scope_code": "UC-01-5",
+      "uc_code": "UC-01",
+      "dept_code": "บผญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-6",
+      "uc_code": "UC-01",
+      "dept_code": "บผญ",
+      "default_role_code": null,
+      "is_mvp": true
+    },
+    {
+      "scope_code": "UC-01-7",
+      "uc_code": "UC-01",
+      "dept_code": "บผญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-8",
+      "uc_code": "UC-01",
+      "dept_code": "บผญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-9",
+      "uc_code": "UC-01",
+      "dept_code": "บผญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-10",
+      "uc_code": "UC-01",
+      "dept_code": "บผญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-11",
+      "uc_code": "UC-01",
+      "dept_code": "บผญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-12",
+      "uc_code": "UC-01",
+      "dept_code": "บผญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-1",
+      "uc_code": "UC-01",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-2",
+      "uc_code": "UC-01",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-3",
+      "uc_code": "UC-01",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-4",
+      "uc_code": "UC-01",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-5",
+      "uc_code": "UC-01",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-6",
+      "uc_code": "UC-01",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-7",
+      "uc_code": "UC-01",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-8",
+      "uc_code": "UC-01",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": true
+    },
+    {
+      "scope_code": "UC-01-9",
+      "uc_code": "UC-01",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-10",
+      "uc_code": "UC-01",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-11",
+      "uc_code": "UC-01",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-12",
+      "uc_code": "UC-01",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-13",
+      "uc_code": "UC-01",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-14",
+      "uc_code": "UC-01",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-15",
+      "uc_code": "UC-01",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-16",
+      "uc_code": "UC-01",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-17",
+      "uc_code": "UC-01",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-18",
+      "uc_code": "UC-01",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-19",
+      "uc_code": "UC-01",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-20",
+      "uc_code": "UC-01",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-1",
+      "uc_code": "UC-01",
+      "dept_code": "บญญ",
+      "default_role_code": null,
+      "is_mvp": true
+    },
+    {
+      "scope_code": "UC-01-2",
+      "uc_code": "UC-01",
+      "dept_code": "บญญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-3",
+      "uc_code": "UC-01",
+      "dept_code": "บญญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-4",
+      "uc_code": "UC-01",
+      "dept_code": "บญญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-5",
+      "uc_code": "UC-01",
+      "dept_code": "บญญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-6",
+      "uc_code": "UC-01",
+      "dept_code": "บญญ",
+      "default_role_code": null,
+      "is_mvp": true
+    },
+    {
+      "scope_code": "UC-01-7",
+      "uc_code": "UC-01",
+      "dept_code": "บญญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-8",
+      "uc_code": "UC-01",
+      "dept_code": "บญญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-1",
+      "uc_code": "UC-01",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": true
+    },
+    {
+      "scope_code": "UC-01-2",
+      "uc_code": "UC-01",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": true
+    },
+    {
+      "scope_code": "UC-01-3",
+      "uc_code": "UC-01",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-4",
+      "uc_code": "UC-01",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-5",
+      "uc_code": "UC-01",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-6",
+      "uc_code": "UC-01",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-7",
+      "uc_code": "UC-01",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-8",
+      "uc_code": "UC-01",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-9",
+      "uc_code": "UC-01",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-01-10",
+      "uc_code": "UC-01",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-2",
+      "uc_code": "UC-02",
+      "dept_code": "บผญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-3",
+      "uc_code": "UC-02",
+      "dept_code": "บผญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-1",
+      "uc_code": "UC-02",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-2",
+      "uc_code": "UC-02",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-3",
+      "uc_code": "UC-02",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-4",
+      "uc_code": "UC-02",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-5",
+      "uc_code": "UC-02",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-6",
+      "uc_code": "UC-02",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-7",
+      "uc_code": "UC-02",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-8",
+      "uc_code": "UC-02",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-9",
+      "uc_code": "UC-02",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": true
+    },
+    {
+      "scope_code": "UC-02-10",
+      "uc_code": "UC-02",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-12",
+      "uc_code": "UC-02",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": true
+    },
+    {
+      "scope_code": "UC-02-13",
+      "uc_code": "UC-02",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-14",
+      "uc_code": "UC-02",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-15",
+      "uc_code": "UC-02",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-16",
+      "uc_code": "UC-02",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-17",
+      "uc_code": "UC-02",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-1",
+      "uc_code": "UC-02",
+      "dept_code": "บญญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-2",
+      "uc_code": "UC-02",
+      "dept_code": "บญญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-3",
+      "uc_code": "UC-02",
+      "dept_code": "บญญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-4",
+      "uc_code": "UC-02",
+      "dept_code": "บญญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-5",
+      "uc_code": "UC-02",
+      "dept_code": "บญญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-6",
+      "uc_code": "UC-02",
+      "dept_code": "บญญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-7",
+      "uc_code": "UC-02",
+      "dept_code": "บญญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-1",
+      "uc_code": "UC-02",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-2",
+      "uc_code": "UC-02",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-3",
+      "uc_code": "UC-02",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-4",
+      "uc_code": "UC-02",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-5",
+      "uc_code": "UC-02",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-6",
+      "uc_code": "UC-02",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-8",
+      "uc_code": "UC-02",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-9",
+      "uc_code": "UC-02",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-02-10",
+      "uc_code": "UC-02",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-03-2",
+      "uc_code": "UC-03",
+      "dept_code": "บบญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-03-1",
+      "uc_code": "UC-03",
+      "dept_code": "บญญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-03-5",
+      "uc_code": "UC-03",
+      "dept_code": "บญญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-03-7",
+      "uc_code": "UC-03",
+      "dept_code": "บญญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-03-8",
+      "uc_code": "UC-03",
+      "dept_code": "บญญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-03-1",
+      "uc_code": "UC-03",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-03-2",
+      "uc_code": "UC-03",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-03-4",
+      "uc_code": "UC-03",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": true
+    },
+    {
+      "scope_code": "UC-03-5",
+      "uc_code": "UC-03",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-03-6",
+      "uc_code": "UC-03",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": true
+    },
+    {
+      "scope_code": "UC-03-7",
+      "uc_code": "UC-03",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-03-8",
+      "uc_code": "UC-03",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-03-10",
+      "uc_code": "UC-03",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-03-11",
+      "uc_code": "UC-03",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-03-12",
+      "uc_code": "UC-03",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    },
+    {
+      "scope_code": "UC-03-13",
+      "uc_code": "UC-03",
+      "dept_code": "บรญ",
+      "default_role_code": null,
+      "is_mvp": false
+    }
+  ],
+  "user_override": [
+    {
+      "user_id": "dev-user",
+      "scope_code": "UC-01-22",
+      "role_code": null,
+      "expires_at": null,
+      "reason": "ทดสอบในเครื่อง: เอกสารใน Vendor/บบญ/UC01/UC01-22 (UC-01-22 ยังไม่มีใน cfg_scope ของ config_seed.xlsx)"
+    }
+  ]
+}
