@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from pydantic.json_schema import SkipJsonSchema
 
 AgentKind = Literal["knowledge", "analytical", "external"]
-SourceType = Literal["document", "sql", "external"]
+SourceType = Literal["document", "sql", "external", "attachment"]  # attachment: a file the user attached to the chat
 Intent = Literal["knowledge", "analytical", "external", "general", "chitchat", "unclear", "out_of_scope"]
 
 

@@ -185,12 +185,79 @@ class CosmosConversationClient:
             "role": input_message["role"],
             "content": input_message["content"],
         }
+        if input_message.get("attachments"):  # names of the files attached to a question
+            message["attachments"] = input_message["attachments"]
         if self.enable_message_feedback:
             message["feedback"] = ""
         resp = await self.container.upsert_item(message)
         conversation["updatedAt"] = now
         await self.upsert_conversation(conversation)
         return resp
+
+    # Attachments: type "attachment", conversation_id = the attachment id (like a task) so they work with
+    # either partition key, and chat_conversation_id = the conversation the file was first used in.
+
+    async def _attachment_pk(self, user_id: str, attachment_id: str) -> str:
+        return await self._pk(user_id, attachment_id)
+
+    async def create_attachment(self, attachment: dict) -> dict:
+        attachment.update(type="attachment", conversation_id=attachment["id"], createdAt=_now())
+        attachment.setdefault("chat_conversation_id", None)
+        return await self.container.create_item(attachment)
+
+    async def get_attachment(self, user_id: str, attachment_id: str) -> dict | None:
+        if not attachment_id:
+            return None
+        try:
+            item = await self.container.read_item(item=attachment_id, partition_key=await self._attachment_pk(user_id, attachment_id))
+        except exceptions.CosmosResourceNotFoundError:
+            return None
+        if item.get("type") != "attachment" or item.get("userId") != user_id:
+            return None
+        return item
+
+    async def link_attachment(self, attachment: dict, conversation_id: str) -> dict:
+        """Ties a file to the conversation it is first used in; it is deleted with that conversation."""
+        if attachment.get("chat_conversation_id"):
+            return attachment
+        attachment["chat_conversation_id"] = conversation_id
+        return await self.container.upsert_item(attachment)
+
+    async def conversation_attachments(self, user_id: str, conversation_id: str) -> list[dict]:
+        """Files used in a conversation, oldest first."""
+        partition_key = user_id if await self.partition_field() == "userId" else None
+        found = await self._query(
+            "SELECT * FROM c WHERE c.type = 'attachment' AND c.userId = @userId AND c.chat_conversation_id = @chat",
+            [{"name": "@userId", "value": user_id}, {"name": "@chat", "value": conversation_id}],
+            partition_key,
+        )
+        return sorted(found, key=lambda a: a["createdAt"])
+
+    async def delete_attachment(self, user_id: str, attachment_id: str) -> bool:
+        try:
+            await self.container.delete_item(item=attachment_id, partition_key=await self._attachment_pk(user_id, attachment_id))
+        except exceptions.CosmosResourceNotFoundError:
+            return False
+        return True
+
+    async def delete_conversation_attachments(self, user_id: str, conversation_id: str) -> int:
+        found = await self.conversation_attachments(user_id, conversation_id)
+        for attachment in found:
+            await self.delete_attachment(user_id, attachment["id"])
+        return len(found)
+
+    async def purge_unused_attachments(self, user_id: str, before: str) -> int:
+        """Deletes the user's files that were never used in a saved chat and were uploaded before `before`."""
+        partition_key = user_id if await self.partition_field() == "userId" else None
+        found = await self._query(
+            "SELECT * FROM c WHERE c.type = 'attachment' AND c.userId = @userId AND c.createdAt <= @before",
+            [{"name": "@userId", "value": user_id}, {"name": "@before", "value": before}],
+            partition_key,
+        )
+        unused = [a for a in found if not a.get("chat_conversation_id")]
+        for attachment in unused:
+            await self.delete_attachment(user_id, attachment["id"])
+        return len(unused)
 
     async def update_message_feedback(self, user_id: str, message_id: str, feedback: str) -> dict | None:
         if await self.partition_field() == "userId":

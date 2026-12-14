@@ -24,7 +24,7 @@ API ใช้รูปแบบเดิมของ be-ptt-abdul (`/conversatio
 ```
 app.py                      app factory: โหลด shared routes + blueprint ของ UC ตาม APP_UC
 backend/shared/             ส่วนที่ทุก UC ใช้ร่วมกัน: settings, services (Cosmos, ACL, PIS, LLM), routes (health, history, content), acl, models, llm, fencing, mcp_runner, sql_guard, content, export (ไฟล์ Word และ Excel), activity (กิจกรรมล่าสุด), auth/, history/, tasks/ (งานตั้งเวลา), config/dev_acl.json
-backend/uc01_chat/          UC01 Chat: routes (/conversation, /history/generate), orchestrator, router, composer, skills, knowledge, knowledge_agent, analytical, external, websites, config/
+backend/uc01_chat/          UC01 Chat: routes (/conversation, /history/generate, /attachments), attachments (อ่านไฟล์แนบ), orchestrator, router, composer, skills, knowledge, knowledge_agent, analytical, external, websites, config/
 backend/uc02_report/        UC02 Report (ยังไม่มีโค้ด)
 backend/uc03_validator/     UC03 Validator (ยังไม่มีโค้ด)
 APP_UC                      env เลือก UC ที่รัน (ค่าเริ่มต้น uc01_chat)
@@ -195,6 +195,16 @@ PDF, รูปภาพ และไฟล์ข้อความจะเป�
 
 `POST /content` ใช้รูปแบบเดียวกับ backend เดิม หน้า UI ส่ง `{"citation": "<filepath>"}` พร้อม token แล้วได้ `{"data": "<ลิงก์>", "url", "expires", "title", "content_type"}` ระบบตรวจสิทธิ์แบบเดียวกับ `GET /content/<filepath>` แล้วให้ลิงก์ SAS แบบอ่านอย่างเดียวไปที่ไฟล์นั้นใน Blob storage โดยตรง หน้า UI ใส่ลิงก์ใน iframe หรือ img ได้โดยไม่ต้องแนบ token ลิงก์หมดอายุตาม `CONTENT_LINK_SECONDS` (300 วินาที) และกำหนดชนิดไฟล์ให้ PDF รูปภาพ และข้อความเปิดในเบราว์เซอร์ ไฟล์อื่นดาวน์โหลด storage account ปิด shared key ลิงก์จึงลงนามด้วย user delegation key ของ identity ของ app ซึ่งต้องมี role Storage Blob Data Reader ขึ้นไปที่ระดับ storage account (role ระดับ container ขอ key ไม่ได้ ระบบจะตอบ 503) ระบบขอ key ครั้งละประมาณหนึ่งชั่วโมงแล้วใช้ซ้ำ ผู้ที่ได้ลิงก์ไปเปิดไฟล์ได้จนกว่าลิงก์หมดอายุ
 
+### ไฟล์แนบในแชต
+
+ผู้ใช้แนบไฟล์กับคำถามได้ หน้า UI อัปโหลดทีละไฟล์ด้วย `POST /attachments` (multipart/form-data ช่อง `file`) ได้ id กลับมา แล้วส่ง id ใน `attachments` ของ `/history/generate` หรือ `/conversation` ไม่เกิน `ATTACHMENT_MAX_PER_MESSAGE` (5) ไฟล์ต่อคำถาม ถ้าส่งไฟล์โดยไม่พิมพ์คำถาม ระบบถามว่า "สรุปไฟล์ที่แนบ"
+
+- ชนิดไฟล์: PDF ที่มีข้อความ Word (.docx) Excel (.xlsx, .xlsm) CSV และไฟล์ข้อความ (.txt, .md) อ่านด้วย standard library และ defusedxml เท่านั้น PDF และ Word ใช้ตัวอ่านเดียวกับไฟล์แนบของเว็บไซต์ภายนอก (`documents.py`) Excel อ่านค่าที่คำนวณไว้ของสูตร แปลงวันที่ตามรูปแบบของเซลล์ ข้ามชีตที่ซ่อน และทำเป็นตาราง Markdown ต่อชีต ไฟล์ CSV และข้อความรับ UTF-8 และ Windows-874 ส่วน PDF ที่เป็นภาพสแกน รูปภาพ .doc และ .xls ยังอ่านไม่ได้ ระบบตอบข้อความแจ้งเหตุ
+- การเก็บ: เก็บเฉพาะข้อความของไฟล์ (ไม่เก็บตัวไฟล์) ใน Cosmos DB เดียวกับประวัติแชท เป็น item ชนิด `attachment` แบ่งเป็นส่วน คือหน้าของ PDF ชีตของ Excel (ชีตยาวแบ่งตามแถวและมีหัวตารางทุกส่วน) หรือช่วงละประมาณ 3,000 ตัวอักษร ไฟล์ใหญ่ได้ไม่เกิน `ATTACHMENT_MAX_BYTES` (10 MB) ข้อความเก็บได้ไม่เกิน `ATTACHMENT_MAX_CHARS` (200,000 ตัวอักษร เพราะ item ของ Cosmos ใหญ่ได้ไม่เกิน 2 MB) เปิด ใช้ และลบได้เฉพาะผู้ที่อัปโหลด
+- การตอบ: ไฟล์ผูกกับบทสนทนาที่ใช้ครั้งแรก ทุกคำถามถัดไปในบทสนทนานั้นอ่านไฟล์ให้เองโดยไม่ต้องส่ง id ซ้ำ ส่วนของไฟล์เป็นหลักฐานชนิด `attachment` ก่อนหลักฐานจาก skill คำตอบจึงอ้าง [docN] พร้อมหน้าหรือชีตได้เหมือนเอกสารในคลัง ถ้าไฟล์ทั้งหมดยาวเกิน `ATTACHMENT_CONTEXT_CHARS` (40,000 ตัวอักษร) ระบบส่งหน้าแรกของแต่ละไฟล์กับส่วนที่มีคำใกล้คำถามมากที่สุด และบอก model ว่าส่งมาเฉพาะหน้าใด router ได้รู้ชื่อไฟล์แนบ ถ้า router เห็นว่าคำถามไม่ต้องค้นคลัง (เช่น "สรุปไฟล์นี้") ระบบตอบจากไฟล์แนบโดยไม่เรียก skill ถ้าคำถามต้องเทียบกับระเบียบ ระบบค้นคลังตามปกติแล้วส่งทั้งสองอย่างให้ model
+- การลบ: ไฟล์ถูกลบพร้อมบทสนทนา (`/history/delete`, `/history/delete_all`, `/history/clear`) ไฟล์ที่อัปโหลดแล้วไม่ได้ใช้ในแชทที่บันทึกภายใน `ATTACHMENT_ORPHAN_HOURS` (24 ชั่วโมง) ถูกลบตอนผู้ใช้คนนั้นอัปโหลดไฟล์ถัดไป `DELETE /attachments/<id>` ลบไฟล์เดียว คำถามในประวัติยังแสดงชื่อไฟล์ (`attachments` ของข้อความใน `/history/read`) แต่คำถามถัดไปจะไม่อ่านไฟล์นั้น
+- citation ของไฟล์แนบมี `source_type` เป็น `attachment` `title` เป็นชื่อไฟล์ และไม่มี `filepath` หน้า UI จึงแสดงข้อความที่อ้างแทนการเปิดไฟล์
+
 ### ประวัติแชทและข้อมูลผู้ใช้
 
 `GET /history/list` รับ `kind` (chat หรือ task) `pinned` (true หรือ false) `q` (ค้นในชื่อบทสนทนา ไม่สนตัวพิมพ์เล็กใหญ่) `limit` (1 ถึง 100 ค่าเริ่มต้น 25) และ `offset` body เป็นรายการเหมือนเดิม ส่วนจำนวนทั้งหมดของทุกหน้าอยู่ใน header `X-Total-Count` (เปิดให้ JavaScript ข้ามโดเมนอ่านได้ทาง CORS แล้ว) sidebar จึงขอ `pinned=true` สำหรับส่วนปักหมุด และ `pinned=false` สำหรับส่วนล่าสุด
@@ -295,6 +305,7 @@ unit test ไม่เรียก Azure จริง ใช้ model, search �
 - กดเลขอ้างอิงเพื่อดูแหล่งข้อมูล เนื้อหาที่ใช้ตอบ และเปิดไฟล์ผ่าน `/content` ไฟล์ตาราง เอกสาร และสไลด์มีปุ่มเปิดด้วย ONLYOFFICE ผ่าน `/content-viewer` (ต้องตั้งค่าตามหัวข้อเปิดไฟล์อ้างอิงด้วย ONLYOFFICE)
 - ให้ feedback และเปิด/ลบประวัติแชท ปักหมุดหรือเลิกปักหมุด (`POST /history/pin`) และค้นหาบทสนทนาพร้อมจำนวนทั้งหมด (`GET /history/list?q=`)
 - ดูชื่อ หน่วยงาน และบทบาทของผู้ใช้จาก `GET /me` ใต้สถานะการเชื่อมต่อ
+- แนบไฟล์กับคำถามด้วยปุ่มแนบไฟล์ข้างช่องพิมพ์ (`POST /attachments`) ชื่อไฟล์แสดงใต้คำถาม และแหล่งอ้างอิงจากไฟล์แสดงเป็น "ไฟล์แนบ" พร้อมหน้าหรือชีต
 - ดูกิจกรรมล่าสุด (`GET /activity/recent`) ค้นหา เลือก 7 หรือ 30 วัน และกดรายการเพื่อเปิดแชทหรืองานตั้งเวลานั้น
 
 ถ้า backend ใช้ `AUTH_MODE=entra` หรือ `jwt` ให้เลือกวิธีส่งตัวตนและวาง token ในช่องด้านซ้าย หน้านี้เปิดได้เฉพาะเมื่อ `APP_ENV` ไม่ใช่ prod และ Dockerfile ไม่ได้คัดลอกโฟลเดอร์ `devui` เข้า image
@@ -366,4 +377,5 @@ docker build -f CICD/DOCKER/Dockerfile -t axistant-bff .
 - ส่ง trace (route, skill, เวลา) เข้า Application Insights ของ UC และใช้ Content Safety ตาม BOM
 - SSE streaming ตาม BOM
 - ชุดคำถามทดสอบคุณภาพคำตอบแยกตาม skill ด้วยข้อมูลจริง
+- ไฟล์แนบในแชต: อ่าน PDF ที่เป็นภาพสแกนและรูปภาพด้วย Document Intelligence และเก็บตัวไฟล์ใน Blob ถ้าต้องให้ผู้ใช้เปิดไฟล์ต้นฉบับจาก citation ได้ (ต้องขออนุมัติ container หรือสิทธิ์บน Azure)
 - งานตั้งเวลา: ปฏิทินวันหยุด ธปท. สำหรับตัวเลือกข้ามวันหยุด ตัวตั้งเวลาภายนอกหรือ Always On ให้รอบตรงเวลา การแชร์งานให้ทั้งหน่วยงาน และการแจ้งเตือนทางอีเมลหรือ Teams

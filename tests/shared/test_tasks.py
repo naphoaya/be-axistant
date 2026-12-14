@@ -115,11 +115,21 @@ class StubOrchestrator:
             "| รายการ | ค่า |\n|---|---|\n| ค่าไฟเฉลี่ย | 3.98 |\n| ปริมาณ | 1,250 |\n"
         )
 
-    async def answer(self, question, history, user):
+    async def answer(self, question, history, user, attachments=None, attachment_notes=None):
         self.questions.append(question)
         self.users.append(user)
         if self.delay:
             await asyncio.sleep(self.delay)
+        if attachments:  # the fake test server answers from the first part of an attached file
+            first = attachments[0]
+            return OrchestratorResult(
+                answer=f"สรุปจากไฟล์แนบ {first.title}: {first.content[:120]} [doc1]",
+                citations=[
+                    Citation(title=first.title, content=first.content, page=first.page, sheet=first.sheet,
+                             chunk_id=first.id, source_type="attachment")
+                ],
+                intent="general",
+            )
         return OrchestratorResult(
             answer=self.answer_text,
             citations=[Citation(title="มติ กกพ.", filepath="UC-02-9/มติ.pdf", page="3")],

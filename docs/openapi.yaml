@@ -25,6 +25,10 @@ security:
 tags:
   - name: ระบบ
   - name: ถามตอบ
+  - name: ไฟล์แนบ
+    description: >-
+      ไฟล์ที่ผู้ใช้แนบกับคำถาม ระบบเก็บเฉพาะข้อความของไฟล์ไว้ใน Cosmos DB เดียวกับประวัติแชท (ไม่เก็บตัวไฟล์)
+      และส่งให้ model ตอบพร้อมอ้างอิงเป็น citation ชนิด attachment
   - name: ประวัติแชท
   - name: กิจกรรม
     description: กิจกรรมล่าสุดของผู้ใช้ใน UC นี้ สำหรับหน้าแรก
@@ -120,6 +124,7 @@ paths:
       summary: ถามตอบ (ไม่บันทึกประวัติ)
       description: |
         ส่งคำถามให้ orchestrator ตอบพร้อม citation โดยไม่บันทึกลง Cosmos DB ข้อความ user สุดท้ายคือคำถาม ข้อความ user และ assistant ก่อนหน้าใช้เป็นบริบทตาม `HISTORY_TURNS` ส่วนข้อความ role tool ถูกข้าม
+        ไฟล์แนบ: ส่ง id ใน `attachments` ของ request หรือของข้อความ user ข้อใดก็ได้ ระบบอ่านไฟล์ของทุกข้อความ user ที่ส่งมา (ต้องตั้งค่าประวัติแชทเพราะไฟล์เก็บใน Cosmos DB)
       operationId: conversation
       requestBody:
         required: true
@@ -139,6 +144,11 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: ไม่พบไฟล์แนบที่ระบุ หรือไม่ได้ตั้งค่าประวัติแชท
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
 
   /history/generate:
     post:
@@ -146,6 +156,8 @@ paths:
       summary: ถามตอบและบันทึกประวัติ
       description: |
         ถ้าไม่ส่ง `conversation_id` ระบบสร้างบทสนทนาใหม่ แล้วบันทึกคำถาม citation และคำตอบ `id` ของ response คือ message id ของคำตอบ ใช้ส่ง feedback ได้
+        ไฟล์แนบ: อัปโหลดด้วย `POST /attachments` ก่อน แล้วส่ง id ใน `attachments` ไฟล์ผูกกับบทสนทนาและถูกอ่านทุกคำถามถัดไปในบทสนทนานั้นโดยไม่ต้องส่งซ้ำ
+        ถ้าส่งไฟล์โดยไม่พิมพ์คำถาม ระบบถามว่า "สรุปไฟล์ที่แนบ" ไฟล์ยาวเกิน `ATTACHMENT_CONTEXT_CHARS` (40,000 ตัวอักษร) ส่งให้ model เฉพาะหน้าแรกและส่วนที่ใกล้คำถาม
       operationId: historyGenerate
       requestBody:
         required: true
@@ -161,10 +173,116 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/ChatResponse"}
-        "400": {$ref: "#/components/responses/BadRequest"}
+        "400":
+          description: ไม่มีข้อความ user หรือแนบไฟล์เกิน `ATTACHMENT_MAX_PER_MESSAGE` (5) ไฟล์ต่อคำถาม
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: ไม่พบไฟล์แนบที่ระบุ ไม่พบบทสนทนา หรือไม่ได้ตั้งค่าประวัติแชท
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /attachments:
+    post:
+      tags: [ไฟล์แนบ]
+      summary: อัปโหลดไฟล์แนบ
+      description: |
+        ส่งไฟล์เดียวแบบ multipart/form-data ในช่อง `file` ระบบอ่านข้อความทันทีแล้วให้ id สำหรับส่งพร้อมคำถาม
+        รองรับ PDF (ข้อความ ไม่รวมภาพสแกน), Word (.docx), Excel (.xlsx, .xlsm อ่านค่าที่คำนวณไว้ของสูตร ข้ามชีตที่ซ่อน), CSV และไฟล์ข้อความ (.txt, .md รองรับ UTF-8 และ Windows-874)
+        ไฟล์ใหญ่ได้ไม่เกิน `ATTACHMENT_MAX_BYTES` (10 MB) ข้อความเก็บได้ไม่เกิน `ATTACHMENT_MAX_CHARS` (200,000 ตัวอักษร) ส่วนที่เกินจะไม่ถูกอ่านและ `truncated` เป็น true
+        ไฟล์ที่ไม่ได้ใช้ในแชทที่บันทึกภายใน `ATTACHMENT_ORPHAN_HOURS` (24 ชั่วโมง) จะถูกลบตอนผู้ใช้อัปโหลดไฟล์ถัดไป ไฟล์ที่ใช้แล้วถูกลบพร้อมบทสนทนา
+      operationId: uploadAttachment
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        "201":
+          description: ไฟล์ที่อ่านแล้ว
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Attachment"}
+        "400":
+          description: ไม่มีไฟล์ในช่อง file หรือไฟล์ว่างเปล่า
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/HistoryNotFound"}
+        "413":
+          description: ไฟล์ใหญ่เกิน `ATTACHMENT_MAX_BYTES`
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "415":
+          description: ชนิดไฟล์ไม่รองรับ (เช่น .doc .xls หรือรูปภาพ)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "422":
+          description: อ่านข้อความไม่ได้ เช่น PDF ที่เป็นภาพสแกน ไฟล์เข้ารหัส หรือไฟล์ไม่สมบูรณ์
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /attachments/{attachment_id}:
+    get:
+      tags: [ไฟล์แนบ]
+      summary: ข้อมูลไฟล์แนบ
+      description: ข้อมูลไฟล์และตัวอย่างข้อความช่วงต้น (`preview` ไม่เกิน 1,500 ตัวอักษร) เปิดได้เฉพาะผู้ที่อัปโหลด
+      operationId: getAttachment
+      parameters:
+        - $ref: "#/components/parameters/AttachmentId"
+      responses:
+        "200":
+          description: ไฟล์แนบ
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: "#/components/schemas/Attachment"}
+                  - type: object
+                    properties:
+                      preview: {type: string}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404":
+          description: ไม่พบไฟล์แนบ
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+    delete:
+      tags: [ไฟล์แนบ]
+      summary: ลบไฟล์แนบ
+      description: คำถามในประวัติยังแสดงชื่อไฟล์ แต่คำถามถัดไปจะไม่อ่านไฟล์นี้แล้ว
+      operationId: deleteAttachment
+      parameters:
+        - $ref: "#/components/parameters/AttachmentId"
+      responses:
+        "200":
+          description: ลบแล้ว
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: ลบไฟล์แนบแล้ว}
+                  id: {type: string}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404":
+          description: ไม่พบไฟล์แนบ
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
 
   /history/update:
     post:
@@ -1136,6 +1254,12 @@ components:
       description: "`AUTH_MODE=jwt` token HS256 แบบ be-ptt-abdul"
 
   parameters:
+    AttachmentId:
+      name: attachment_id
+      in: path
+      required: true
+      description: id จาก `POST /attachments`
+      schema: {type: string, example: ATT-1A2B3C4D5E6F}
     Filepath:
       name: filepath
       in: path
@@ -1277,6 +1401,32 @@ components:
         id:
           type: string
           description: ใช้กับ `/history/update` เป็น id ของข้อความ assistant
+        attachments:
+          type: array
+          description: id ของไฟล์แนบ (หรือ object ที่มี id ตามที่ `/history/read` ให้มา) ใช้กับข้อความ role user
+          items: {type: string}
+    AttachmentSummary:
+      type: object
+      description: ข้อมูลไฟล์ที่ข้อความ user เก็บไว้
+      properties:
+        id: {type: string, example: ATT-1A2B3C4D5E6F}
+        name: {type: string, example: รายงานค่าไฟ.pdf}
+        kind: {type: string, enum: [PDF, Word, Excel, CSV, ข้อความ]}
+        size: {type: integer, description: ขนาดไฟล์ (ไบต์)}
+        pages: {type: integer, description: จำนวนหน้าของ PDF (ชนิดอื่นเป็น 0)}
+    Attachment:
+      allOf:
+        - {$ref: "#/components/schemas/AttachmentSummary"}
+        - type: object
+          properties:
+            content_type: {type: string}
+            chars: {type: integer, description: จำนวนตัวอักษรที่อ่านได้}
+            parts: {type: integer, description: "จำนวนส่วน (หน้า PDF ชีต Excel หรือช่วงละประมาณ 3,000 ตัวอักษร)"}
+            sheets: {type: array, items: {type: string}, description: ชื่อชีตของ Excel}
+            truncated: {type: boolean, description: ไฟล์ยาวเกิน `ATTACHMENT_MAX_CHARS` ระบบอ่านไว้เฉพาะช่วงต้น}
+            description: {type: string, example: "รายงานค่าไฟ.pdf (PDF 12 หน้า)"}
+            conversation_id: {type: string, nullable: true, description: บทสนทนาที่ใช้ไฟล์นี้ครั้งแรก (null ถ้ายังไม่ได้ใช้)}
+            createdAt: {type: string, format: date-time}
     ChatRequest:
       type: object
       required: [messages]
@@ -1288,6 +1438,10 @@ components:
         history_metadata:
           type: object
           description: ส่งกลับใน response ตามเดิม
+        attachments:
+          type: array
+          description: id ของไฟล์ที่แนบกับคำถามนี้ (ไม่เกิน 5 ไฟล์)
+          items: {type: string}
     GenerateRequest:
       type: object
       required: [messages]
@@ -1299,6 +1453,10 @@ components:
         conversation_id:
           type: string
           description: ไม่ส่งเมื่อเริ่มบทสนทนาใหม่
+        attachments:
+          type: array
+          description: id ของไฟล์ที่แนบกับคำถามนี้ (ไม่เกิน 5 ไฟล์) ไฟล์ของคำถามก่อนหน้าในบทสนทนาเดียวกันถูกอ่านให้เองโดยไม่ต้องส่งซ้ำ
+          items: {type: string}
     ChatResponse:
       type: object
       properties:
@@ -1348,6 +1506,10 @@ components:
             fallback:
               type: boolean
               description: true เมื่อหลักฐานไม่พอตอบ สร้างคำตอบไม่สำเร็จ หรือระบบถามกลับให้ผู้ใช้ระบุคำถามเพิ่ม
+        attachments:
+          type: array
+          description: มีเมื่อคำถามนี้มีไฟล์แนบ คือไฟล์ทั้งหมดที่ส่งให้ model (รวมไฟล์ของคำถามก่อนหน้าในบทสนทนา)
+          items: {$ref: "#/components/schemas/AttachmentSummary"}
     Citation:
       type: object
       description: อยู่ใน content ของข้อความ role tool
@@ -1362,7 +1524,8 @@ components:
         cell: {type: string, nullable: true}
         source_type:
           type: string
-          enum: [document, sql, external]
+          enum: [document, sql, external, attachment]
+          description: attachment คือไฟล์ที่ผู้ใช้แนบ title เป็นชื่อไฟล์ ไม่มี filepath จึงเปิดผ่าน `/content` ไม่ได้ ให้แสดง content แทน
     ActivityItem:
       type: object
       description: รูปแบบเดียวกับรายการกิจกรรมในต้นแบบหน้าแรก (id, uc, title, user, ref, at, status, href) และมีข้อความภาษาไทยสำหรับแสดงผล
@@ -1416,6 +1579,10 @@ components:
         content: {type: string}
         createdAt: {type: string}
         feedback: {type: string, nullable: true}
+        attachments:
+          type: array
+          description: มีเฉพาะข้อความ user ที่แนบไฟล์
+          items: {$ref: "#/components/schemas/AttachmentSummary"}
     ViewerLink:
       type: object
       properties:

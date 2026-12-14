@@ -155,13 +155,30 @@ class Orchestrator:
         calls = [c.model_copy(update={"question": question}) for c in plan.skills]
         return list(await asyncio.gather(*(self._run_skill(c, user) for c in calls)))
 
-    async def answer(self, question: str, history: list[dict[str, str]], user: UserContext) -> OrchestratorResult:
+    async def answer(
+        self,
+        question: str,
+        history: list[dict[str, str]],
+        user: UserContext,
+        attachments: list[Evidence] | None = None,
+        attachment_notes: list[str] | None = None,
+    ) -> OrchestratorResult:
+        """attachments: parts of the files the user attached to the conversation (attachments.py). They are
+        evidence from the start, and a question the router would not send to a skill is answered from them."""
         started = time.perf_counter()
         trace: dict = {"plans": [], "skills": [], "composer": getattr(self.composer, "service", None)}
 
         available = await self.agents_for(user)
-        plan = await self.router.plan(question, history, uc_code=user.uc_code, available_agents=available)
+        route_question = question
+        if attachments:
+            names = ", ".join(dict.fromkeys(ev.title for ev in attachments))
+            route_question = f"{question}\n\n(ผู้ใช้แนบไฟล์: {names})"
+            trace["attachments"] = len(attachments)
+        plan = await self.router.plan(route_question, history, uc_code=user.uc_code, available_agents=available)
         trace["plans"].append(plan.model_dump(exclude=PLAN_TRACE_EXCLUDE))
+        if attachments and plan.intent in ("chitchat", "out_of_scope", "unclear"):
+            # "สรุปไฟล์นี้" is about the attached file: answer from it without running a skill
+            plan = plan.model_copy(update={"intent": "general", "skills": [], "clarification": None})
 
         if plan.intent == "chitchat":
             text = await self.composer.chitchat(question, history)
@@ -173,8 +190,8 @@ class Orchestrator:
                 answer=plan.clarification, intent="unclear", fallback=True, trace=self._done(trace, started)
             )
 
-        evidence: list[Evidence] = []
-        notes: list[str] = []
+        evidence: list[Evidence] = list(attachments or [])
+        notes: list[str] = list(attachment_notes or [])
         documents: set[str] = set()
         skills_used: list[str] = []
         composed = None
@@ -222,7 +239,7 @@ class Orchestrator:
                 break
             try:
                 replan = await self.router.plan(
-                    question,
+                    route_question,
                     history,
                     uc_code=user.uc_code,
                     available_agents=available,

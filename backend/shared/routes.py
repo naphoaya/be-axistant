@@ -355,6 +355,7 @@ async def history_read():
                     "content": m["content"],
                     "createdAt": m["createdAt"],
                     "feedback": m.get("feedback"),
+                    **({"attachments": m["attachments"]} if m.get("attachments") else {}),
                 }
                 for m in messages
             ],
@@ -425,6 +426,7 @@ async def history_delete():
     if not conversation_id:
         return jsonify({"error": "conversation_id is required"}), 400
     await history.delete_messages(conversation_id, user.user_id)
+    await history.delete_conversation_attachments(user.user_id, conversation_id)
     await history.delete_conversation(user.user_id, conversation_id)
     return jsonify({"message": "Conversation deleted", "conversation_id": conversation_id})
 
@@ -436,6 +438,7 @@ async def history_delete_all():
     conversations = await history.get_conversations(user.user_id, limit=None)
     for c in conversations:
         await history.delete_messages(c["id"], user.user_id)
+        await history.delete_conversation_attachments(user.user_id, c["id"])
         await history.delete_conversation(user.user_id, c["id"])
     return jsonify({"message": f"Deleted {len(conversations)} conversations"})
 
@@ -446,5 +449,7 @@ async def history_clear():
     conversation_id = (await request.get_json() or {}).get("conversation_id")
     if not conversation_id:
         return jsonify({"error": "conversation_id is required"}), 400
-    await require_history().delete_messages(conversation_id, user.user_id)
+    history = require_history()
+    await history.delete_messages(conversation_id, user.user_id)
+    await history.delete_conversation_attachments(user.user_id, conversation_id)
     return jsonify({"message": "Messages cleared", "conversation_id": conversation_id})

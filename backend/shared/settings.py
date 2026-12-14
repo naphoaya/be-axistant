@@ -224,6 +224,16 @@ class Settings(BaseSettings):
     task_holidays_path: str | None = None
     export_author: str = "Metro Systems"  # Author and Last Modified By of exported Word and Excel files
 
+    # Files attached to the chat (POST /attachments), kept as text with the chat history in Cosmos DB
+    attachment_max_bytes: int = Field(10_000_000, ge=100_000, le=15_000_000)
+    # Text kept per file; a Cosmos item holds at most 2 MB and Thai text may take 6 bytes a character there
+    attachment_max_chars: int = Field(200_000, ge=10_000, le=300_000)
+    # Text of the conversation's attachments given to the answer model per question; a longer file gives
+    # the parts closest to the question
+    attachment_context_chars: int = Field(40_000, ge=5_000, le=200_000)
+    attachment_max_per_message: int = Field(5, ge=1, le=20)
+    attachment_orphan_hours: int = Field(24, ge=1)  # a file never used in a saved chat is deleted after this
+
     @field_validator("cors_origins", "entra_audiences", "sql_allowed_schemas", mode="before")
     @classmethod
     def _split_csv(cls, value):

@@ -46,6 +46,7 @@ class Document:
     text: str
     pages: int = 0
     truncated: bool = False  # reading stopped at the limit; the rest of the file was not read
+    page_texts: list[tuple[int, str]] = field(default_factory=list)  # PDF: (page number, text) of pages with text
 
 
 def read_document(data: bytes, limit: int) -> Document:
@@ -367,7 +368,7 @@ class _Pdf:
 
     def read(self, limit: int) -> Document:
         pages = self.pages()
-        texts, total, read = [], 0, 0
+        texts, numbered, total, read = [], [], 0, 0
         for page, resources in pages:
             read += 1
             contents = self.resolve(page.get("Contents"))
@@ -375,12 +376,13 @@ class _Pdf:
             text = _tidy(self._run(b"\n".join(self.decode(p) for p in parts), resources, 0))
             if text:
                 texts.append(text)
+                numbered.append((read, text))
                 total += len(text)
             if total >= limit:
                 break
         if not texts:
             raise DocumentError("ไฟล์ PDF นี้ไม่มีข้อความให้อ่าน อาจเป็นภาพสแกน")
-        return Document("PDF", "\n\n".join(texts), len(pages), total > limit or read < len(pages))
+        return Document("PDF", "\n\n".join(texts), len(pages), total > limit or read < len(pages), numbered)
 
     def font(self, ref: Any) -> _Font:
         key = ref.num if isinstance(ref, Ref) else id(ref)

@@ -110,6 +110,10 @@
   .composer { border-top: 1px solid var(--line); background: var(--panel); padding: 12px 24px; }
   .composer .row { max-width: 860px; margin: 0 auto; align-items: flex-end; }
   .composer textarea { min-height: 44px; max-height: 200px; }
+  .attach-list { max-width: 860px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 6px; }
+  .attach-list:not(:empty) { margin-bottom: 8px; }
+  .attach-list .chip { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 999px; padding: 2px 4px 2px 10px; font-size: 12px; }
+  .msg.user .files { font-size: 12px; color: var(--muted); margin-top: 6px; }
   .pending { color: var(--muted); }
 
   .cite-item { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 10px; }
@@ -200,7 +204,10 @@
     <div id="taskbar" class="taskbar" hidden></div>
     <div id="messages" class="messages"></div>
     <div class="composer">
+      <div id="attachList" class="attach-list"></div>
       <div class="row">
+        <button class="btn" id="attach" title="แนบไฟล์ PDF, Word (.docx), Excel (.xlsx), CSV หรือข้อความ (POST /attachments)">แนบไฟล์</button>
+        <input type="file" id="attachFile" multiple accept=".pdf,.docx,.xlsx,.xlsm,.csv,.txt,.md" hidden>
         <textarea id="input" rows="2" placeholder="พิมพ์คำถาม กด Enter เพื่อส่ง (Shift+Enter ขึ้นบรรทัดใหม่)"></textarea>
         <button class="btn primary" id="send">ส่ง</button>
       </div>
@@ -225,7 +232,8 @@
     "ข่าวราคาน้ำมันดิบล่าสุด",
     "สวัสดี",
   ];
-  const SOURCE_LABEL = { document: "เอกสาร", sql: "ข้อมูลตัวเลข (SQL)", external: "แหล่งภายนอก" };
+  const SOURCE_LABEL = { document: "เอกสาร", sql: "ข้อมูลตัวเลข (SQL)", external: "แหล่งภายนอก", attachment: "ไฟล์แนบ" };
+  const ATTACH_QUESTION = "สรุปไฟล์ที่แนบ";  // asked when files are sent without text, as the backend does
   const INLINE_TYPES = ["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "text/plain"];
   // Opened with ONLYOFFICE through /content-viewer when the backend has it set up
   const VIEWER_EXT = /\.(xlsx|xlsm|xls|xlsb|ods|csv|docx|doc|odt|rtf|pptx|ppt|odp)$/i;
@@ -247,6 +255,8 @@
     messages: [],        // {id, role, content, citations, agent, elapsed, raw, saved, error, feedback}
     conversationId: null,
     historyOk: false,
+    attachments: [],     // uploaded files for the next question (POST /attachments)
+    uploading: 0,
     busy: false,
     selected: -1,
     focusCite: 0,
@@ -400,7 +410,10 @@
       return;
     }
     box.innerHTML = state.messages.map((m, idx) => {
-      if (m.role === "user") return `<div class="msg user">${esc(m.content)}</div>`;
+      if (m.role === "user") {
+        const files = (m.attachments || []).map((a) => a.name).join(", ");
+        return `<div class="msg user">${esc(m.content)}${files ? `<div class="files">ไฟล์แนบ: ${esc(files)}</div>` : ""}</div>`;
+      }
       if (m.error) return `<div class="msg assistant error">${esc(m.content)}</div>`;
       const meta = [];
       const run = state.taskId && m.id ? state.taskRuns[m.id] : null;
@@ -488,10 +501,17 @@
   }
 
   async function send(text) {
-    const question = (text ?? $("#input").value).trim();
-    if (!question || state.busy || state.readOnly) return;
+    const typed = (text ?? $("#input").value).trim();
+    const files = text === undefined ? state.attachments : [];
+    if ((!typed && !files.length) || state.busy || state.readOnly) return;
+    if (state.uploading) return toast("รออ่านไฟล์ให้เสร็จก่อนส่ง");
+    const question = typed || ATTACH_QUESTION;
     $("#input").value = "";
-    state.messages.push({ role: "user", content: question });
+    state.messages.push({ role: "user", content: question, attachments: files });
+    if (files.length) {
+      state.attachments = [];
+      renderAttachments();
+    }
     state.busy = true;
     $("#send").disabled = true;
     renderMessages();
@@ -504,8 +524,13 @@
 
     const useHistory = state.historyOk && $("#saveHistory").checked;
     const payload = {
-      messages: state.messages.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content })),
+      // ids of the files on each question; /history/generate reads the conversation's files itself
+      messages: state.messages.filter((m) => !m.error).map((m) =>
+        m.attachments && m.attachments.length
+          ? { role: m.role, content: m.content, attachments: m.attachments.map((a) => a.id) }
+          : { role: m.role, content: m.content }),
     };
+    if (files.length) payload.attachments = files.map((a) => a.id);
     if (useHistory && state.conversationId) payload.conversation_id = state.conversationId;
 
     try {
@@ -722,7 +747,7 @@
         messages.push({ id: m.id, role: "assistant", content: m.content, citations: pendingCitations, saved: true, feedback: m.feedback });
         pendingCitations = [];
       } else if (m.role === "user") {
-        messages.push({ role: "user", content: m.content });
+        messages.push({ role: "user", content: m.content, attachments: m.attachments || [] });
       }
     }
     return messages;
@@ -778,9 +803,47 @@
     const input = $("#input");
     input.disabled = state.readOnly;
     $("#send").disabled = state.readOnly || state.busy;
+    $("#attach").disabled = state.readOnly || !state.historyOk;  // files are kept in the chat history (Cosmos DB)
     input.placeholder = state.taskId
       ? "งานตั้งเวลาถามตามรอบที่ตั้งไว้ ถ้าจะถามเอง กดแชทใหม่"
       : state.readOnly ? "งานนี้ถูกลบแล้ว เปิดดูประวัติได้อย่างเดียว" : INPUT_PLACEHOLDER;
+  }
+
+  // ---------- attachments ----------
+  // POST /attachments reads each file and gives an id; the ids go with the next question
+  async function uploadFiles(list) {
+    for (const file of list) {
+      state.uploading++;
+      renderAttachments();
+      try {
+        const form = new FormData();
+        form.append("file", file);
+        const res = await fetch(baseUrl() + "/attachments", { method: "POST", headers: authHeaders(), body: form });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || res.status + " " + res.statusText);
+        state.attachments.push(data);
+        if (data.truncated) toast(`${data.name} ยาวเกิน ระบบอ่านไว้เฉพาะช่วงต้น`);
+      } catch (e) {
+        toast(`แนบไฟล์ ${file.name} ไม่ได้: ${e.message}`);
+      } finally {
+        state.uploading--;
+        renderAttachments();
+      }
+    }
+  }
+
+  function renderAttachments() {
+    $("#attachList").innerHTML =
+      state.attachments.map((a) =>
+        `<span class="chip" title="${esc(a.id)}">${esc(a.description || a.name)}` +
+        `<button class="btn small remove-attach" data-id="${esc(a.id)}">เอาออก</button></span>`).join("") +
+      (state.uploading ? `<span class="status">กำลังอ่านไฟล์ ${state.uploading} ไฟล์</span>` : "");
+  }
+
+  function removeAttachment(id) {
+    state.attachments = state.attachments.filter((a) => a.id !== id);
+    renderAttachments();
+    api("DELETE", "/attachments/" + encodeURIComponent(id)).catch(() => {});  // unsent: nothing refers to it
   }
 
   async function refreshLists() {
@@ -1292,6 +1355,7 @@
         : "ตรวจประวัติแชทไม่สำเร็จ: " + e.message;
     }
     $("#saveHistory").disabled = !state.historyOk;
+    setComposer();
     loadMe();
     loadAccess();
     refreshLists();
@@ -1341,6 +1405,16 @@
     if (btn) taskAction(btn.dataset.action);
   });
   $("#send").addEventListener("click", () => send());
+  $("#attach").addEventListener("click", () => $("#attachFile").click());
+  $("#attachFile").addEventListener("change", (e) => {
+    const list = [...e.target.files];
+    e.target.value = "";
+    uploadFiles(list);
+  });
+  $("#attachList").addEventListener("click", (e) => {
+    const remove = e.target.closest(".remove-attach");
+    if (remove) removeAttachment(remove.dataset.id);
+  });
   $("#input").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
   });
