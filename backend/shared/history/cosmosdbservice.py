@@ -187,6 +187,8 @@ class CosmosConversationClient:
         }
         if input_message.get("attachments"):  # names of the files attached to a question
             message["attachments"] = input_message["attachments"]
+        if input_message.get("file"):  # an answer written as a Word or Excel file (format and name)
+            message["file"] = input_message["file"]
         if self.enable_message_feedback:
             message["feedback"] = ""
         resp = await self.container.upsert_item(message)

@@ -114,6 +114,9 @@
   .attach-list:not(:empty) { margin-bottom: 8px; }
   .attach-list .chip { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 999px; padding: 2px 4px 2px 10px; font-size: 12px; }
   .msg.user .files { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .file-card { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 10px; }
+  .file-card .kind { font-size: 12px; color: var(--muted); }
+  .composer select, .composer #attach { width: auto; flex: none; white-space: nowrap; }
   .pending { color: var(--muted); }
 
   .cite-item { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 10px; }
@@ -208,6 +211,11 @@
       <div class="row">
         <button class="btn" id="attach" title="แนบไฟล์ PDF, Word (.docx), Excel (.xlsx), CSV หรือข้อความ (POST /attachments)">แนบไฟล์</button>
         <input type="file" id="attachFile" multiple accept=".pdf,.docx,.xlsx,.xlsm,.csv,.txt,.md" hidden>
+        <select id="fileOut" title="ขอให้ทำคำตอบเป็นไฟล์ (file ใน /history/generate) ถ้าเลือกตอบในแชต ระบบดูจากคำถาม เช่น ทำเป็น Excel">
+          <option value="">ตอบในแชต</option>
+          <option value="docx">ไฟล์ Word</option>
+          <option value="xlsx">ไฟล์ Excel</option>
+        </select>
         <textarea id="input" rows="2" placeholder="พิมพ์คำถาม กด Enter เพื่อส่ง (Shift+Enter ขึ้นบรรทัดใหม่)"></textarea>
         <button class="btn primary" id="send">ส่ง</button>
       </div>
@@ -430,10 +438,20 @@
         meta.push(`<button class="btn small feedback" data-idx="${idx}" data-value="negative"${m.feedback === "negative" ? " disabled" : ""}>ไม่ถูกต้อง</button>`);
       }
       const selected = idx === state.selected ? " selected" : "";
-      return `<div class="msg assistant${selected}" data-idx="${idx}">${markdown(m.content)}<div class="meta">${meta.join("")}</div></div>`;
+      return `<div class="msg assistant${selected}" data-idx="${idx}">${markdown(m.content)}${fileCard(m, idx)}<div class="meta">${meta.join("")}</div></div>`;
     }).join("") + (state.busy ? '<div class="msg assistant pending" id="pending">กำลังประมวลผล</div>' : "") +
       (state.taskRunning ? '<div class="msg assistant pending">กำลังทำงานรอบนี้ คำตอบจะขึ้นเมื่อเสร็จ</div>' : "");
     box.scrollTop = box.scrollHeight;
+  }
+
+  // An answer the user asked to have as a file: GET /history/export makes it when downloaded
+  const FILE_KIND = { docx: "ไฟล์ Word", xlsx: "ไฟล์ Excel" };
+  function fileCard(m, idx) {
+    if (!m.file) return "";
+    const action = m.file.url
+      ? `<button class="btn small download-file" data-idx="${idx}">ดาวน์โหลด</button>`
+      : '<span class="status">เปิดบันทึกประวัติแชทเพื่อดาวน์โหลดไฟล์</span>';
+    return `<div class="file-card"><span class="kind">${FILE_KIND[m.file.format] || "ไฟล์"}</span><b>${esc(m.file.name)}</b>${action}</div>`;
   }
 
   function locationText(c) {
@@ -531,6 +549,11 @@
           : { role: m.role, content: m.content }),
     };
     if (files.length) payload.attachments = files.map((a) => a.id);
+    const fileOut = $("#fileOut").value;
+    if (fileOut) {
+      payload.file = fileOut;
+      $("#fileOut").value = "";  // one question at a time
+    }
     if (useHistory && state.conversationId) payload.conversation_id = state.conversationId;
 
     try {
@@ -547,6 +570,7 @@
         elapsed: performance.now() - started,
         raw: data,
         saved: useHistory,
+        file: data.file,
       });
       state.selected = state.messages.length - 1;
       state.focusCite = 0;
@@ -744,7 +768,8 @@
       if (m.role === "tool") {
         pendingCitations = parseCitations(m.content);
       } else if (m.role === "assistant") {
-        messages.push({ id: m.id, role: "assistant", content: m.content, citations: pendingCitations, saved: true, feedback: m.feedback });
+        const file = m.file ? { ...m.file, url: "/history/export?" + new URLSearchParams({ conversation_id: id, message_id: m.id }) } : null;
+        messages.push({ id: m.id, role: "assistant", content: m.content, citations: pendingCitations, saved: true, feedback: m.feedback, file });
         pendingCitations = [];
       } else if (m.role === "user") {
         messages.push({ role: "user", content: m.content, attachments: m.attachments || [] });
@@ -804,6 +829,7 @@
     input.disabled = state.readOnly;
     $("#send").disabled = state.readOnly || state.busy;
     $("#attach").disabled = state.readOnly || !state.historyOk;  // files are kept in the chat history (Cosmos DB)
+    $("#fileOut").disabled = state.readOnly;
     input.placeholder = state.taskId
       ? "งานตั้งเวลาถามตามรอบที่ตั้งไว้ ถ้าจะถามเอง กดแชทใหม่"
       : state.readOnly ? "งานนี้ถูกลบแล้ว เปิดดูประวัติได้อย่างเดียว" : INPUT_PLACEHOLDER;
@@ -1435,6 +1461,11 @@
     }
     const fb = e.target.closest(".feedback");
     if (fb) return sendFeedback(Number(fb.dataset.idx), fb.dataset.value);
+    const fileButton = e.target.closest(".download-file");
+    if (fileButton) {
+      const m = state.messages[Number(fileButton.dataset.idx)];
+      return download(m.file.url, m.file.name);
+    }
     const detail = e.target.closest(".show-detail");
     if (detail) return select(Number(detail.dataset.idx));
   });

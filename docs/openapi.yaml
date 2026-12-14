@@ -125,6 +125,7 @@ paths:
       description: |
         ส่งคำถามให้ orchestrator ตอบพร้อม citation โดยไม่บันทึกลง Cosmos DB ข้อความ user สุดท้ายคือคำถาม ข้อความ user และ assistant ก่อนหน้าใช้เป็นบริบทตาม `HISTORY_TURNS` ส่วนข้อความ role tool ถูกข้าม
         ไฟล์แนบ: ส่ง id ใน `attachments` ของ request หรือของข้อความ user ข้อใดก็ได้ ระบบอ่านไฟล์ของทุกข้อความ user ที่ส่งมา (ต้องตั้งค่าประวัติแชทเพราะไฟล์เก็บใน Cosmos DB)
+        สร้างไฟล์: ถ้าคำถามขอผลลัพธ์เป็น Word หรือ Excel หรือส่ง `file` มา response มี `file` (ไม่มี url เพราะ endpoint นี้ไม่บันทึกคำตอบ ดาวน์โหลดได้เมื่อถามผ่าน `/history/generate`)
       operationId: conversation
       requestBody:
         required: true
@@ -158,6 +159,7 @@ paths:
         ถ้าไม่ส่ง `conversation_id` ระบบสร้างบทสนทนาใหม่ แล้วบันทึกคำถาม citation และคำตอบ `id` ของ response คือ message id ของคำตอบ ใช้ส่ง feedback ได้
         ไฟล์แนบ: อัปโหลดด้วย `POST /attachments` ก่อน แล้วส่ง id ใน `attachments` ไฟล์ผูกกับบทสนทนาและถูกอ่านทุกคำถามถัดไปในบทสนทนานั้นโดยไม่ต้องส่งซ้ำ
         ถ้าส่งไฟล์โดยไม่พิมพ์คำถาม ระบบถามว่า "สรุปไฟล์ที่แนบ" ไฟล์ยาวเกิน `ATTACHMENT_CONTEXT_CHARS` (40,000 ตัวอักษร) ส่งให้ model เฉพาะหน้าแรกและส่วนที่ใกล้คำถาม
+        สร้างไฟล์: ถ้าคำถามขอผลลัพธ์เป็นไฟล์ เช่น "ทำรายการตรวจก่อนปิดงวดเป็น Excel" หรือส่ง `file` มา คำตอบเขียนเป็นเนื้อไฟล์ (บรรทัดแรกเป็นชื่อเรื่อง) และ response มี `file` พร้อม url ของ `GET /history/export` ระบบเก็บคำตอบเป็นข้อความและสร้างไฟล์ตอนดาวน์โหลด คำตอบที่ข้อมูลไม่ครบ (fallback) มี `file` เมื่อมีส่วนที่อ้างอิงหลักฐานได้ ถ้าไม่พบข้อมูลเลยจะไม่มี
       operationId: historyGenerate
       requestBody:
         required: true
@@ -174,7 +176,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/ChatResponse"}
         "400":
-          description: ไม่มีข้อความ user หรือแนบไฟล์เกิน `ATTACHMENT_MAX_PER_MESSAGE` (5) ไฟล์ต่อคำถาม
+          description: ไม่มีข้อความ user แนบไฟล์เกิน `ATTACHMENT_MAX_PER_MESSAGE` (5) ไฟล์ต่อคำถาม หรือ `file` ไม่ใช่ docx หรือ xlsx (ไม่บันทึกอะไร)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -467,7 +469,9 @@ paths:
     get:
       tags: [ประวัติแชท]
       summary: ส่งออกคำตอบในแชตเป็น Word หรือ Excel
-      description: คำตอบหนึ่งข้อความพร้อมคำถามก่อนหน้าและแหล่งอ้างอิงของคำตอบนั้น รูปแบบไฟล์เหมือน `GET /tasks/{task_id}/runs/{run_id}/export`
+      description: |
+        คำตอบหนึ่งข้อความพร้อมคำถามก่อนหน้าและแหล่งอ้างอิงของคำตอบนั้น รูปแบบไฟล์เหมือน `GET /tasks/{task_id}/runs/{run_id}/export`
+        คำตอบที่ผู้ใช้ขอเป็นไฟล์ (ข้อความมี `file`) ได้ไฟล์ที่เป็นตัวเอกสาร ใช้ชื่อเรื่องบรรทัดแรกเป็นชื่อเอกสาร ไม่มีคำถามและวันที่ตอบ และไม่มีประโยคแนะนำให้ถามใหม่ของคำตอบที่ข้อมูลไม่ครบ ตั้งชื่อไฟล์ตาม `file.name` และถ้าไม่ส่ง `format` จะใช้รูปแบบที่ขอไว้
       operationId: historyExport
       parameters:
         - name: conversation_id
@@ -1442,6 +1446,10 @@ components:
           type: array
           description: id ของไฟล์ที่แนบกับคำถามนี้ (ไม่เกิน 5 ไฟล์)
           items: {type: string}
+        file:
+          type: string
+          enum: [docx, xlsx]
+          description: ขอให้ทำคำตอบเป็นไฟล์ Word (`docx`, รับ `word` ด้วย) หรือ Excel (`xlsx`, รับ `excel` ด้วย) ถ้าไม่ส่ง router ดูจากคำถามเอง เช่น "ทำเป็น Excel"
     GenerateRequest:
       type: object
       required: [messages]
@@ -1457,6 +1465,25 @@ components:
           type: array
           description: id ของไฟล์ที่แนบกับคำถามนี้ (ไม่เกิน 5 ไฟล์) ไฟล์ของคำถามก่อนหน้าในบทสนทนาเดียวกันถูกอ่านให้เองโดยไม่ต้องส่งซ้ำ
           items: {type: string}
+        file:
+          type: string
+          enum: [docx, xlsx]
+          description: ขอให้ทำคำตอบเป็นไฟล์ Word (`docx`, รับ `word` ด้วย) หรือ Excel (`xlsx`, รับ `excel` ด้วย) ถ้าไม่ส่ง router ดูจากคำถามเอง เช่น "ทำเป็น Excel"
+    GeneratedFile:
+      type: object
+      description: ไฟล์ที่ทำจากคำตอบ หน้า UI แสดงเป็นการ์ดไฟล์พร้อมปุ่มดาวน์โหลด และใช้คำตอบ (Markdown) เป็นตัวอย่างเนื้อหา
+      properties:
+        format:
+          type: string
+          enum: [docx, xlsx]
+        name:
+          type: string
+          description: ชื่อไฟล์ ตั้งจากชื่อเรื่องบรรทัดแรกของคำตอบ หรือจากคำถาม
+          example: รายการตรวจก่อนปิดงวด.xlsx
+        url:
+          type: string
+          description: "`GET /history/export` ของคำตอบนี้ ส่ง token เหมือน API อื่น มีเฉพาะ `/history/generate`"
+          example: /history/export?conversation_id=1b2c...&message_id=9f8e...
     ChatResponse:
       type: object
       properties:
@@ -1494,6 +1521,8 @@ components:
             conversation_id: {type: string}
             title: {type: string}
             date: {type: string}
+        file:
+          $ref: "#/components/schemas/GeneratedFile"
         agent:
           type: object
           properties:
@@ -1583,6 +1612,12 @@ components:
           type: array
           description: มีเฉพาะข้อความ user ที่แนบไฟล์
           items: {$ref: "#/components/schemas/AttachmentSummary"}
+        file:
+          type: object
+          description: มีเฉพาะคำตอบที่ผู้ใช้ขอเป็นไฟล์ ดาวน์โหลดด้วย `GET /history/export?conversation_id=...&message_id=<id>`
+          properties:
+            format: {type: string, enum: [docx, xlsx]}
+            name: {type: string}
     ViewerLink:
       type: object
       properties:

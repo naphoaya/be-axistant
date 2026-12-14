@@ -109,17 +109,27 @@ class StubOrchestrator:
     def __init__(self, answer=None, delay: float = 0):
         self.questions = []
         self.users = []
+        self.file_formats = []
         self.delay = delay
         self.answer_text = answer or (
             "## สรุป\nค่าไฟงวดใหม่เฉลี่ย 3.98 บาทต่อหน่วย [doc1]\n\n"
             "| รายการ | ค่า |\n|---|---|\n| ค่าไฟเฉลี่ย | 3.98 |\n| ปริมาณ | 1,250 |\n"
         )
 
-    async def answer(self, question, history, user, attachments=None, attachment_notes=None):
+    async def answer(self, question, history, user, attachments=None, attachment_notes=None, file_format=None):
         self.questions.append(question)
         self.users.append(user)
+        self.file_formats.append(file_format)
         if self.delay:
             await asyncio.sleep(self.delay)
+        wanted = file_format or ("xlsx" if "เป็น Excel" in question else "docx" if "เป็น Word" in question else None)
+        if wanted:  # the fake test server writes a small document when a file is asked for
+            return OrchestratorResult(
+                answer=f"# ร่างจากคำถาม {question[:40]}\n\n## สาระสำคัญ\n\n| รายการ | ค่า |\n|---|---|\n| ค่าไฟ | 3.98 |\n\nตามระเบียบ [doc1]",
+                citations=[Citation(title="ระเบียบตัวอย่าง.pdf", content="ค่าไฟ 3.98", page="1", chunk_id="c1")],
+                intent="knowledge",
+                file=wanted,
+            )
         if attachments:  # the fake test server answers from the first part of an attached file
             first = attachments[0]
             return OrchestratorResult(

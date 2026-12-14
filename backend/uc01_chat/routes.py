@@ -11,10 +11,12 @@ import logging
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlencode
 
 from quart import Blueprint, jsonify, request
 
 from backend.shared.acl import AccessDenied
+from backend.shared.export import document_title, file_body, safe_name
 from backend.shared.models import OrchestratorResult, UserContext
 from backend.shared.routes import BadRequest, current_user, require_history, services, split_messages
 from backend.uc01_chat.attachments import (
@@ -52,16 +54,40 @@ def chat_response(result: OrchestratorResult, history_metadata: dict, model: str
     }
 
 
-async def run_orchestrator(body: dict, user: UserContext, history_metadata: dict, attachments: list[dict] = ()) -> dict:
+FILE_FORMATS = {"docx": "docx", "word": "docx", "xlsx": "xlsx", "excel": "xlsx"}
+
+
+def requested_file(body: dict) -> str | None:
+    """The file the UI asks the answer to be written as: "file" is docx (or word) or xlsx (or excel)."""
+    value = body.get("file")
+    if value in (None, "", "none"):
+        return None
+    if not isinstance(value, str) or value.lower() not in FILE_FORMATS:
+        raise BadRequest("file ต้องเป็น docx หรือ xlsx")
+    return FILE_FORMATS[value.lower()]
+
+
+def file_info(file_format: str, answer: str, question: str) -> dict:
+    """Format and name of the file made from an answer: named by the answer's title, else the question."""
+    title, _ = document_title(file_body(answer))
+    name = safe_name((title or question or "ไฟล์จากแชต")[:80])
+    return {"format": file_format, "name": f"{name}.{file_format}"}
+
+
+async def run_orchestrator(
+    body: dict, user: UserContext, history_metadata: dict, attachments: list[dict] = (), file_format: str | None = None
+) -> dict:
     svc = services()
     if not user.visible_scopes:  # L0: the user's department has no scope in this UC
         raise AccessDenied(f"No scope in {user.uc_code}")
     question, history = split_messages(body.get("messages", []), svc.settings.history_turns)
+    options: dict = {}  # passed only when used, so an orchestrator without these features still works
     if attachments:
         evidence, notes = select_parts(list(attachments), question, svc.settings.attachment_context_chars)
-        result = await svc.orchestrator.answer(question, history, user, attachments=evidence, attachment_notes=notes)
-    else:
-        result = await svc.orchestrator.answer(question, history, user)
+        options.update(attachments=evidence, attachment_notes=notes)
+    if file_format:
+        options["file_format"] = file_format
+    result = await svc.orchestrator.answer(question, history, user, **options)
     logger.info(
         "answer user=%s dept=%s intent=%s skills=%s fallback=%s trace=%s",
         user.user_id,
@@ -75,6 +101,8 @@ async def run_orchestrator(body: dict, user: UserContext, history_metadata: dict
     response = chat_response(result, history_metadata, svc.settings.deployment(svc.settings.composer_service))
     if attachments:
         response["attachments"] = [summary(a) for a in attachments]
+    if result.file:
+        response["file"] = file_info(result.file, result.answer, question)
     return response
 
 
@@ -186,6 +214,7 @@ async def conversation():
     """Without history the files come with the request: "attachments" and those on every user message."""
     user = await current_user()
     body = with_question(await request.get_json() or {})
+    file_format = requested_file(body)
     users = [m for m in body.get("messages") or [] if isinstance(m, dict) and m.get("role") == "user"]
     earlier = [i for m in users[:-1] for i in ids_of(m.get("attachments"))]
     new = new_attachment_ids(body)
@@ -194,7 +223,7 @@ async def conversation():
         attachment = await require_history().get_attachment(user.user_id, attachment_id)
         if attachment is not None:  # a file deleted since is left out
             attachments.append(attachment)
-    return jsonify(await run_orchestrator(body, user, body.get("history_metadata", {}), attachments))
+    return jsonify(await run_orchestrator(body, user, body.get("history_metadata", {}), attachments, file_format))
 
 
 @bp.post("/history/generate")
@@ -203,6 +232,7 @@ async def history_generate():
     user = await current_user()
     history = require_history()
     body = with_question(await request.get_json() or {})
+    file_format = requested_file(body)
     question, _ = split_messages(body.get("messages", []), services().settings.history_turns)
     attachments = await load_attachments(user, new_attachment_ids(body))
 
@@ -228,8 +258,13 @@ async def history_generate():
     seen = {a["id"] for a in attachments}
     attachments = [a for a in earlier if a["id"] not in seen] + attachments
 
-    response = await run_orchestrator(body, user, metadata, attachments)
+    response = await run_orchestrator(body, user, metadata, attachments, file_format)
+    file = response.get("file")
+    if file:  # the answer is kept as text; GET /history/export makes the file when it is downloaded
+        file["url"] = "/history/export?" + urlencode({"conversation_id": conversation_id, "message_id": response["id"]})
     for message in response["choices"][0]["messages"]:
         message_id = response["id"] if message["role"] == "assistant" else str(uuid.uuid4())
+        if file and message["role"] == "assistant":
+            message = {**message, "file": {"format": file["format"], "name": file["name"]}}
         await history.create_message(message_id, conversation_id, user.user_id, message)
     return jsonify(response)

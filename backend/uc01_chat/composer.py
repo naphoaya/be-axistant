@@ -6,6 +6,7 @@ import logging
 import re
 import unicodedata
 
+from backend.shared.export import FALLBACK_HINT
 from backend.shared.fencing import TOO_LONG, neutralize_tags, skeleton
 from backend.shared.llm import LlmClient, LlmError
 from backend.shared.models import Citation, ComposerOutput, Evidence
@@ -35,14 +36,34 @@ GLOSSARY_HEADER = (
 )
 
 
-def composer_system(guidelines: list[str] | None = None, glossary: list[str] | None = None) -> str:
+# The user asked for a file: the answer becomes the file's content (backend/shared/export.py)
+FILE_RULES = {
+    "docx": """ผู้ใช้ขอผลลัพธ์เป็นไฟล์ Word ระบบจะสร้างไฟล์จากคำตอบนี้และแสดงปุ่มดาวน์โหลดให้เอง
+- เขียนคำตอบเป็นเนื้อเอกสารที่ใช้ได้ทันที บรรทัดแรกต้องเป็นชื่อเรื่องในรูป # ชื่อเรื่อง เสมอแม้เนื้อหาจะสั้น แล้วแบ่งเนื้อหาด้วยหัวข้อ ## ย่อหน้า รายการ หรือตาราง Markdown
+- ไม่ต้องมีประโยคเกริ่นหรือปิดท้ายแบบแชต เช่น ได้เลยครับ หรือ ด้านล่างคือร่าง ห้ามเขียนว่าสร้างไฟล์ไม่ได้ และห้ามใส่ลิงก์ดาวน์โหลดเอง
+- ห้ามใส่อีโมจิหรือสัญลักษณ์ตกแต่ง เช่น ☐ ☑ ✓ หรือ ✔ ถ้ารายการตรวจต้องมีช่องให้ผู้ใช้กรอกผล ให้ทำเป็นคอลัมน์ในตารางและเว้นเซลล์ว่างไว้
+- ยังต้องอ้างอิง [docN] และทำตามกติกาข้างบนทุกข้อ ถ้าหลักฐานไม่พอ ให้เขียนเฉพาะส่วนที่มีหลักฐาน""",
+    "xlsx": """ผู้ใช้ขอผลลัพธ์เป็นไฟล์ Excel ระบบจะสร้างไฟล์จากคำตอบนี้และแสดงปุ่มดาวน์โหลดให้เอง
+- บรรทัดแรกต้องเป็นชื่อเรื่องในรูป # ชื่อเรื่อง เสมอ แล้วใส่ข้อมูลหลักเป็นตาราง Markdown อย่างน้อยหนึ่งตาราง แต่ละตารางจะเป็นหนึ่งชีตในไฟล์
+- หัวคอลัมน์สั้นและชัด ใส่หน่วยไว้ในหัวคอลัมน์ เซลล์ตัวเลขใส่เฉพาะตัวเลขเพื่อให้คำนวณต่อใน Excel ได้ ใส่ [docN] ในคอลัมน์แหล่งอ้างอิงท้ายตาราง
+- ข้อความนอกตารางให้สั้นที่สุด ไม่ต้องมีประโยคเกริ่นหรือปิดท้ายแบบแชต ห้ามเขียนว่าสร้างไฟล์ไม่ได้ และห้ามใส่ลิงก์ดาวน์โหลดเอง
+- ห้ามใส่อีโมจิหรือสัญลักษณ์ตกแต่ง เช่น ☐ ☑ ✓ หรือ ✔ ในเซลล์ ถ้ามีคอลัมน์ให้ผู้ใช้กรอกผล เช่น ผลการตรวจ หรือหมายเหตุ ให้เว้นเซลล์ว่างไว้
+- ยังต้องทำตามกติกาข้างบนทุกข้อ ถ้าหลักฐานไม่พอ ให้ใส่เฉพาะรายการที่มีหลักฐาน""",
+}
+
+
+def composer_system(
+    guidelines: list[str] | None = None, glossary: list[str] | None = None, file_format: str | None = None
+) -> str:
     """The composer rules, then the guidelines of the skills that found evidence and the glossary. Both
-    come from the skill configuration, not from users or documents."""
+    come from the skill configuration, not from users or documents. Last, how to write a requested file."""
     parts = [COMPOSER_SYSTEM]
     if guidelines:
         parts.append(GUIDELINES_HEADER + "\n" + "\n\n".join(guidelines))
     if glossary:
         parts.append(GLOSSARY_HEADER + "\n" + "\n".join(f"- {line}" for line in glossary))
+    if file_format in FILE_RULES:
+        parts.append(FILE_RULES[file_format])
     return "\n\n".join(parts)
 
 CHITCHAT_SYSTEM = """คุณคือผู้ช่วยงานภายในองค์กร ตอบทักทายหรือคุยสั้น ๆ อย่างสุภาพ
@@ -172,6 +193,13 @@ def composer_input(question: str, evidence: list[Evidence], notes: list[str], ma
     return "\n\n".join(parts)
 
 
+# Said again after the question: the model follows the file rules more often when reminded last
+FILE_REMINDER = {
+    "docx": "เขียนคำตอบเป็นเนื้อไฟล์ Word ตามกติกาเรื่องไฟล์ บรรทัดแรกเป็น # ชื่อเรื่อง",
+    "xlsx": "เขียนคำตอบเป็นเนื้อไฟล์ Excel ตามกติกาเรื่องไฟล์ บรรทัดแรกเป็น # ชื่อเรื่อง แล้วตามด้วยตาราง",
+}
+
+
 def to_citation(ev: Evidence) -> Citation:
     return Citation(
         content=ev.content,
@@ -230,14 +258,17 @@ class Composer:
         *,
         guidelines: list[str] | None = None,
         glossary: list[str] | None = None,
+        file_format: str | None = None,
     ) -> ComposerOutput:
         if not evidence:
             return ComposerOutput(answer="", sufficient=False, missing="ไม่พบข้อมูลที่เกี่ยวข้อง")
         content = composer_input(question, evidence, notes or [], self.max_evidence_chars)
+        if file_format in FILE_REMINDER:
+            content += "\n\n" + FILE_REMINDER[file_format]
         try:
             return await self.llm.complete_json(
                 self.service,
-                composer_system(guidelines, glossary),
+                composer_system(guidelines, glossary, file_format),
                 [*history, {"role": "user", "content": content}],
                 ComposerOutput,
                 reasoning_effort=self.reasoning_effort,
@@ -271,5 +302,5 @@ def fallback_text(partial_answer: str, missing: str, contact: str) -> str:
         parts.append(f"ข้อมูลที่ยังไม่พบ: {missing}" if missing else "ข้อมูลที่พบยังไม่ครบถ้วน")
     else:
         parts.append("ไม่พบข้อมูลที่ตอบคำถามนี้ได้ในแหล่งข้อมูลที่คุณมีสิทธิ์เข้าถึง")
-    parts.append(f"ลองระบุรายละเอียดเพิ่ม เช่น ชื่อเอกสาร งวด หรือรหัสหน่วยงาน หรือ{contact}")
+    parts.append(f"{FALLBACK_HINT} เช่น ชื่อเอกสาร งวด หรือรหัสหน่วยงาน หรือ{contact}")
     return "\n\n".join(parts)

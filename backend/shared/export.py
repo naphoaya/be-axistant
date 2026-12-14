@@ -78,8 +78,55 @@ class ExportFile:
     inline = False
 
 
+def safe_name(filename: str) -> str:
+    return re.sub(r"\s+", " ", FILENAME_UNSAFE.sub(" ", filename)).strip()[:120] or "export"
+
+
+# The last part of a chat fallback answer (uc01_chat/composer.py fallback_text): where to ask for more.
+# It is for the chat, so a file made from the answer leaves it out.
+FALLBACK_HINT = "ลองระบุรายละเอียดเพิ่ม"
+
+
+def file_body(answer: str) -> str:
+    """The answer the user asked to have as a file, without the chat hint a partial answer ends with."""
+    cut = answer.rfind("\n\n" + FALLBACK_HINT)
+    return answer[:cut].rstrip() if cut > 0 else answer
+
+
+HEADING_LINE = re.compile(r"^ {0,3}#{1,6}\s+(.+?)(?:\s+#+)?\s*$")
+
+
+def document_title(markdown: str) -> tuple[str, str]:
+    """The title of an answer written as a file (its first line, when that is a Markdown heading) and the
+    text after it. ("", markdown) when the answer does not start with a heading."""
+    lines = markdown.split("\n")
+    for index, line in enumerate(lines):
+        if not line.strip():
+            continue
+        match = HEADING_LINE.match(line)
+        if not match:
+            break
+        title = " ".join(plain(re.sub(r"\[doc\d+\]", "", match.group(1))).split())
+        if title:
+            return title, "\n".join(lines[index + 1 :]).strip("\n")
+        break
+    return "", markdown
+
+
+HEADING_MARK = re.compile(r"^( {0,3})(#{1,6})(?=\s)", re.MULTILINE)
+
+
+def promote_headings(markdown: str) -> str:
+    """Headings moved up so the highest is level 1, for the body of a file whose title was taken out."""
+    levels = [len(m.group(2)) for m in HEADING_MARK.finditer(markdown)]
+    shift = min(levels) - 1 if levels else 0
+    if shift <= 0:
+        return markdown
+    return HEADING_MARK.sub(lambda m: m.group(1) + m.group(2)[shift:], markdown)
+
+
 def build(document: ExportDocument, fmt: str, filename: str) -> ExportFile:
-    filename = re.sub(r"\s+", " ", FILENAME_UNSAFE.sub(" ", filename)).strip()[:120] or "export"
+    filename = safe_name(filename)
     if fmt == "docx":
         return ExportFile(f"{filename}.docx", DOCX_TYPE, build_docx(document))
     if fmt == "xlsx":

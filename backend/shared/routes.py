@@ -16,7 +16,7 @@ from backend.shared.acl import AccessDenied, resolve_user_context, scope_order
 from backend.shared.activity import DAYS_ALLOWED, recent_activity
 from backend.shared.auth.identity import AuthError, identity_from_headers
 from backend.shared.content import ContentLinkUnavailable, ContentNotFound
-from backend.shared.export import ExportDocument, build
+from backend.shared.export import ExportDocument, build, document_title, file_body, promote_headings
 from backend.shared.models import UserContext
 from backend.shared.services import Services
 
@@ -356,6 +356,7 @@ async def history_read():
                     "createdAt": m["createdAt"],
                     "feedback": m.get("feedback"),
                     **({"attachments": m["attachments"]} if m.get("attachments") else {}),
+                    **({"file": m["file"]} if m.get("file") else {}),
                 }
                 for m in messages
             ],
@@ -366,15 +367,17 @@ async def history_read():
 @bp.get("/history/export")
 async def history_export():
     """One assistant answer of the user's chat history as a Word (format=docx) or Excel (format=xlsx) file,
-    with the question before it and the sources the answer cited."""
+    with the question before it and the sources the answer cited. An answer the user asked to have as a
+    file (its message has "file") is the document itself: titled by its first heading, in the format asked
+    for unless `format` says otherwise, without the question and date."""
     from backend.shared.tasks.schedule import BANGKOK, thai_date  # tasks import this module
 
     user = await current_user()
     history = require_history()
     conversation_id = request.args.get("conversation_id", "")
     message_id = request.args.get("message_id", "")
-    fmt = request.args.get("format", "docx").lower()
-    if fmt not in ("docx", "xlsx"):
+    fmt = (request.args.get("format") or "").lower()
+    if fmt and fmt not in ("docx", "xlsx"):
         raise BadRequest("format must be docx or xlsx")
     conversation = await history.get_conversation(user.user_id, conversation_id)
     if not conversation:
@@ -391,6 +394,22 @@ async def history_export():
             citations = json.loads(messages[index - 1]["content"]).get("citations", [])
         except (ValueError, AttributeError):
             citations = []
+    file = answer.get("file") if isinstance(answer.get("file"), dict) else None
+    fmt = fmt or (file or {}).get("format") or "docx"
+    if fmt not in ("docx", "xlsx"):
+        fmt = "docx"
+    citations = citations if isinstance(citations, list) else []
+    if file:
+        title, body = document_title(file_body(str(answer["content"])))
+        name = re.sub(r"\.(docx|xlsx)$", "", str(file.get("name") or ""), flags=re.IGNORECASE)
+        document = ExportDocument(
+            title=title or name or "ไฟล์จากแชต",
+            answer=promote_headings(body),
+            citations=citations,
+            author=services().settings.export_author,
+            created=datetime.now(UTC),
+        )
+        return file_response(build(document, fmt, name or title or "ไฟล์จากแชต"))
     created = datetime.fromisoformat(answer["createdAt"])
     title = conversation.get("title") or "คำตอบจากแชต"
     document = ExportDocument(

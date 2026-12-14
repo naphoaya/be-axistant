@@ -9,6 +9,7 @@ from werkzeug.datastructures import FileStorage
 from backend.shared.models import ComposerOutput, OrchestratorResult, RoutePlan, SkillCall
 from backend.uc01_chat import routes as uc01_routes
 from backend.uc01_chat.attachments import AttachmentError, describe, read_file, select_parts
+from backend.uc01_chat.router import AttachmentPlan
 from tests.fakes import FakeLlm
 from tests.shared.test_tasks import make_app
 from tests.uc01_chat.test_documents import docx, p, pdf_with_pages
@@ -296,7 +297,7 @@ async def test_attachments_work_with_either_partition_key(pk_path):
 async def test_a_question_about_the_file_is_answered_from_it_without_skills(registry, user):
     llm = FakeLlm(
         {
-            "RoutePlan": [RoutePlan(intent="out_of_scope")],
+            "AttachmentPlan": [AttachmentPlan(intent="out_of_scope")],
             "ComposerOutput": [ComposerOutput(answer="ไฟล์นี้สรุปค่า Ft [doc1]", sufficient=True)],
         }
     )
@@ -315,7 +316,9 @@ async def test_a_question_about_the_file_is_answered_from_it_without_skills(regi
 async def test_attachments_come_before_the_documents_a_skill_finds(registry, user):
     llm = FakeLlm(
         {
-            "RoutePlan": [RoutePlan(intent="knowledge", skills=[SkillCall(skill_id="policy", query="ระเบียบ")])],
+            "AttachmentPlan": [
+                AttachmentPlan(intent="knowledge", skills=[SkillCall(skill_id="policy", query="ระเบียบ")])
+            ],
             "ComposerOutput": [ComposerOutput(answer="ไฟล์ [doc1] ตรงกับระเบียบ [doc2]", sufficient=True)],
         }
     )
@@ -325,3 +328,50 @@ async def test_attachments_come_before_the_documents_a_skill_finds(registry, use
     )
     assert [c.source_type for c in result.citations] == ["attachment", "document"]
     assert result.skills_used == ["policy"]
+    assert "files_only" not in result.trace
+
+
+async def test_the_router_may_answer_from_the_files_alone_without_searching(registry, user):
+    llm = FakeLlm(
+        {
+            "AttachmentPlan": [
+                AttachmentPlan(
+                    intent="knowledge", files_only=True, skills=[SkillCall(skill_id="policy", query="ค่าไฟ")]
+                )
+            ],
+            "ComposerOutput": [ComposerOutput(answer="ค่าไฟ 3.98 [doc1]", sufficient=True)],
+        }
+    )
+    skill = StubSkill({"ค่าไฟ": [doc("a")]})
+    evidence, notes = select_parts([stored("ATT-1", "ค่าไฟ.xlsx", ["ค่าไฟ 3.98"])], "ค่าไฟเท่าไร", 1000)
+    result = await build(registry, llm, {"knowledge": skill}).answer(
+        "ค่าไฟเท่าไร", [], user, attachments=evidence, attachment_notes=notes
+    )
+    assert skill.calls == [] and result.skills_used == [] and not result.fallback
+    assert result.intent == "knowledge" and result.trace["files_only"] is True
+    assert [c.source_type for c in result.citations] == ["attachment"]
+    system, schema_model = llm.calls[0][1], llm.calls[0][3]
+    assert schema_model == "AttachmentPlan" and "files_only = true เมื่อตอบได้จากไฟล์แนบอย่างเดียว" in system
+
+
+async def test_when_the_files_are_not_enough_the_re_plan_still_searches(registry, user):
+    llm = FakeLlm(
+        {
+            "AttachmentPlan": [
+                AttachmentPlan(intent="knowledge", files_only=True),
+                AttachmentPlan(intent="knowledge", skills=[SkillCall(skill_id="policy", query="ระเบียบค่าไฟ")]),
+            ],
+            "ComposerOutput": [
+                ComposerOutput(answer="", sufficient=False, missing="ระเบียบค่าไฟ"),
+                ComposerOutput(answer="ไฟล์ [doc1] ตรงกับระเบียบ [doc2]", sufficient=True),
+            ],
+        }
+    )
+    skill = StubSkill({"ระเบียบค่าไฟ": [doc("a")]})
+    evidence, notes = select_parts([stored("ATT-1", "a.pdf", ["ค่าไฟ 3.98"])], "ตรงระเบียบไหม", 1000)
+    result = await build(registry, llm, {"knowledge": skill}).answer(
+        "ตรงระเบียบไหม", [], user, attachments=evidence, attachment_notes=notes
+    )
+    assert skill.calls and result.skills_used == ["policy"] and not result.fallback
+    assert [c.source_type for c in result.citations] == ["attachment", "document"]
+    assert [call[3] for call in llm.calls] == ["AttachmentPlan", "ComposerOutput", "AttachmentPlan", "ComposerOutput"]

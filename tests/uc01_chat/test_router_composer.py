@@ -3,7 +3,7 @@ import pytest
 from backend.uc01_chat.composer import composer_input, fallback_text, renumber_citations
 from backend.shared.llm import LlmError, parse_model
 from backend.shared.models import Evidence, RoutePlan, SkillCall
-from backend.uc01_chat.router import Router
+from backend.uc01_chat.router import AttachmentPlan, Router
 
 from tests.fakes import FakeLlm
 
@@ -54,6 +54,36 @@ async def test_router_asks_back_only_when_the_subject_is_unknown(registry):
     assert "ใช้ unclear เฉพาะเมื่อไม่รู้ว่าผู้ใช้ถามเรื่องอะไร" in system
     assert "ห้ามถามกลับ ให้เลือก skill และเขียน query ให้ครอบคลุมทุกความหมาย" in system
     assert "หาสิ่งที่อ้างถึงจากประวัติสนทนา" in system
+
+
+async def test_router_without_attached_files_always_runs_a_skill(registry):
+    llm = FakeLlm({"RoutePlan": [RoutePlan(intent="knowledge", skills=[])]})
+    out = await Router(llm, registry, max_skills=2).plan("สรุปรายงาน", [], uc_code="UC-02", available_agents=ALL_AGENTS)
+    assert [c.skill_id for c in out.skills] == ["general"]
+    system = llm.calls[0][1]
+    assert "files_only" not in system and llm.calls[0][3] == "RoutePlan"
+    assert "แนบไฟล์ในแชตไม่ได้" not in system and "ห้ามถามกลับให้ผู้ใช้ส่งหรือแนบไฟล์" in system
+
+
+async def test_router_with_attached_files_may_plan_no_skill(registry):
+    llm = FakeLlm(
+        {
+            "AttachmentPlan": [
+                AttachmentPlan(intent="unclear", files_only=True),
+                AttachmentPlan(intent="knowledge", files_only=False, skills=[]),
+                AttachmentPlan(intent="knowledge", files_only=False, skills=[SkillCall(skill_id="tax", query="อัตรา CIT")]),
+            ]
+        }
+    )
+    router = Router(llm, registry, max_skills=2)
+    ask = dict(uc_code="UC-02", available_agents=ALL_AGENTS, attachments=True)
+    only = await router.plan("สรุปไฟล์\n\n(ผู้ใช้แนบไฟล์: a.pdf)", [], **ask)
+    assert only.skills == [] and only.intent == "general" and type(only) is RoutePlan
+    unsure = await router.plan("ไฟล์นี้ถูกไหม\n\n(ผู้ใช้แนบไฟล์: a.pdf)", [], **ask)
+    assert [c.skill_id for c in unsure.skills] == ["general"]
+    both = await router.plan("ภาษีในไฟล์ถูกไหม\n\n(ผู้ใช้แนบไฟล์: a.pdf)", [], **ask)
+    assert [c.query for c in both.skills] == ["อัตรา CIT"]
+    assert "(ผู้ใช้แนบไฟล์: ...)" in llm.calls[0][1] and "a.pdf" not in llm.calls[0][1]
 
 
 def test_renumber_citations_orders_by_first_use_and_drops_unknown():

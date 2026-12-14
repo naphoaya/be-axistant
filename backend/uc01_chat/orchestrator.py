@@ -162,9 +162,14 @@ class Orchestrator:
         user: UserContext,
         attachments: list[Evidence] | None = None,
         attachment_notes: list[str] | None = None,
+        file_format: str | None = None,
     ) -> OrchestratorResult:
         """attachments: parts of the files the user attached to the conversation (attachments.py). They are
-        evidence from the start, and a question the router would not send to a skill is answered from them."""
+        evidence from the start, and a question the router would not send to a skill is answered from them.
+        file_format: the UI asked for a Word (docx) or Excel (xlsx) file; otherwise the router tells whether
+        the question asks for one. The composer then writes the answer as the file's content, and a
+        answer comes back with `file` set so the UI offers the download, also a partial answer that cites
+        evidence (the file then says what is missing, without the chat hint)."""
         started = time.perf_counter()
         trace: dict = {"plans": [], "skills": [], "composer": getattr(self.composer, "service", None)}
 
@@ -174,11 +179,20 @@ class Orchestrator:
             names = ", ".join(dict.fromkeys(ev.title for ev in attachments))
             route_question = f"{question}\n\n(ผู้ใช้แนบไฟล์: {names})"
             trace["attachments"] = len(attachments)
-        plan = await self.router.plan(route_question, history, uc_code=user.uc_code, available_agents=available)
+        has_files = bool(attachments)
+        plan = await self.router.plan(
+            route_question, history, uc_code=user.uc_code, available_agents=available, attachments=has_files
+        )
         trace["plans"].append(plan.model_dump(exclude=PLAN_TRACE_EXCLUDE))
-        if attachments and plan.intent in ("chitchat", "out_of_scope", "unclear"):
+        if has_files and plan.intent in ("chitchat", "out_of_scope", "unclear"):
             # "สรุปไฟล์นี้" is about the attached file: answer from it without running a skill
             plan = plan.model_copy(update={"intent": "general", "skills": [], "clarification": None})
+        if has_files and not plan.skills:
+            # The files alone answer it. If the composer finds them not enough, the re-plan may still search.
+            trace["files_only"] = True
+        wanted = file_format or (plan.file if plan.file != "none" else None)
+        if wanted:
+            trace["file"] = wanted
 
         if plan.intent == "chitchat":
             text = await self.composer.chitchat(question, history)
@@ -226,6 +240,7 @@ class Orchestrator:
                 [*notes, *not_found],
                 guidelines=self.registry.guidelines(skills_used),
                 glossary=self.registry.glossary,
+                file_format=wanted,
             )
             if composed.missing == COMPOSE_FAILED:
                 trace["composer_failed"] = True
@@ -245,6 +260,7 @@ class Orchestrator:
                     available_agents=available,
                     previous=plan,
                     missing=composed.missing,
+                    attachments=has_files,
                 )
             except LlmError as exc:
                 # Keep the last plan's intent and answer rather than running the fallback skill again
@@ -277,6 +293,7 @@ class Orchestrator:
             answer = fallback_text(answer, composed.missing if composed else "", self.fallback_contact)
             if ask:
                 answer = f"{answer}\n\n{ask}"
+            partial = bool(composed and composed.answer.strip() and citations)
             return OrchestratorResult(
                 answer=answer,
                 citations=citations,
@@ -284,6 +301,7 @@ class Orchestrator:
                 skills_used=skills_used,
                 fallback=True,
                 trace=self._done(trace, started),
+                file=wanted if partial else None,
             )
         return OrchestratorResult(
             answer=answer,
@@ -291,6 +309,7 @@ class Orchestrator:
             intent=plan.intent,
             skills_used=skills_used,
             trace=self._done(trace, started),
+            file=wanted,
         )
 
     @staticmethod
