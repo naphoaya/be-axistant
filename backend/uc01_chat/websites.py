@@ -12,6 +12,10 @@ first, and a feed is turned into a list of dated headlines with their first line
 A story kept in a PDF or Word (.docx) attachment is read as text too (documents.py). Pages often link
 their files outside <a> (a pdf.js viewer in an iframe, a download button fed by script data), so
 such files are found in the raw HTML and listed right after the feeds.
+
+Some sites refuse requests from data-centre addresses (Cloudflare answers 403 to Azure while the same
+page opens from an office network). The runner reports the hosts that refused, so the external skill
+can read them through Foundry Web Search instead (web_search.py).
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ import asyncio
 import json
 import logging
 import re
+from dataclasses import dataclass, field
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from html import unescape
@@ -63,6 +68,8 @@ DOWNLOAD_TYPES = {"application/octet-stream", "binary/octet-stream", "applicatio
                   "application/x-download", "application/download"}
 DOCUMENT_PATH = re.compile(r"\.(pdf|docx)$", re.I)
 EMBEDDED_FILE = re.compile(r"""(?:https?://|/)[^\s"'<>()\\?#&=]+\.(?:pdf|docx)(?![\w.])""", re.I)
+# Answers that mean the site refuses or fails for our servers; 404 and the like mean a wrong URL instead
+REFUSED_STATUS = {401, 403, 407, 429}
 ATTACHMENT_LABEL = "ไฟล์แนบ"
 MAX_ATTACHMENTS = 5
 REQUEST_HEADERS = {
@@ -121,7 +128,7 @@ def websites_for(user: UserContext, websites: list[Website]) -> list[Website]:
     return [w for w in websites if w.scope_code in (ALL_SCOPES, "") or w.scope_code in scopes]
 
 
-def _same_site(host: str, allowed: str) -> bool:
+def same_site(host: str, allowed: str) -> bool:
     return host == allowed or host == "www." + allowed or "www." + host == allowed
 
 
@@ -134,7 +141,7 @@ def check_url(url: str, websites: list[Website]) -> str:
         raise BlockedUrl(f"Only http(s) URLs can be opened: {url}")
     if parts.username or parts.password or parts.port not in (None, 80, 443):
         raise BlockedUrl(f"URL with credentials or a custom port is not allowed: {url}")
-    if not any(_same_site(host, w.host) for w in websites):
+    if not any(same_site(host, w.host) for w in websites):
         raise BlockedUrl(f"{host} is not a whitelisted website")
     return url
 
@@ -366,7 +373,7 @@ class PageFetcher:
                         current = check_url(urljoin(current, response.headers.get("location", "")), websites)
                         continue
                     if response.status_code >= 400:
-                        return {"url": current, "error": f"HTTP {response.status_code}"}
+                        return {"url": current, "error": f"HTTP {response.status_code}", "status": response.status_code}
                     content_type = response.headers.get("content-type", "").split(";")[0].strip().lower()
                     is_document = content_type in DOCUMENT_TYPES or (
                         content_type in DOWNLOAD_TYPES and bool(DOCUMENT_PATH.search(urlsplit(current).path))
@@ -419,6 +426,7 @@ class WebsiteTools:
         self.websites = websites
         self.max_fetches = max_fetches
         self.fetched: list[str] = []
+        self.refused: set[str] = set()  # hosts that refused our requests or could not be reached
 
     @kernel_function(
         name="fetch_page",
@@ -434,7 +442,10 @@ class WebsiteTools:
         except BlockedUrl as exc:
             result = {"url": url, "error": str(exc)}
         except httpx.HTTPError as exc:
-            result = {"url": url, "error": f"เปิดหน้าไม่ได้ ({type(exc).__name__})"}
+            result = {"url": url, "error": f"เปิดหน้าไม่ได้ ({type(exc).__name__})", "status": 0}
+        status = result.get("status")
+        if status is not None and (status in REFUSED_STATUS or status == 0 or status >= 500):
+            self.refused.add((urlsplit(result["url"]).hostname or "").lower())
         logger.info("external fetch %s -> %s", url, "error" if "error" in result else "ok")
         return json.dumps(result, ensure_ascii=False)
 
@@ -444,19 +455,26 @@ def web_instructions(websites: list[Website], max_fetches: int) -> str:
     return WEB_INSTRUCTIONS.format(websites=listing, max_fetches=max_fetches)
 
 
+@dataclass
+class WebRun:
+    findings: list[Finding]
+    refused: set[str] = field(default_factory=set)  # hosts that refused (HTTP 401/403/407/429/5xx, no connection)
+
+
 class WebsiteAgentRunner:
     def __init__(self, llm: SemanticKernelLlm, fetcher: PageFetcher, max_fetches: int = 8):
         self.llm = llm
         self.fetcher = fetcher
         self.max_fetches = max_fetches
 
-    async def run(self, websites: list[Website], task: str) -> list[Finding]:
+    async def run(self, websites: list[Website], task: str) -> WebRun:
         if not websites:
-            return []
+            return WebRun([])
         kernel = Kernel()
         service = self.llm.settings.tool_service
         kernel.add_service(self.llm.chat_service(service))
-        kernel.add_plugin(WebsiteTools(self.fetcher, websites, self.max_fetches), plugin_name="web")
+        tools = WebsiteTools(self.fetcher, websites, self.max_fetches)
+        kernel.add_plugin(tools, plugin_name="web")
         settings = self.llm.execution_settings(service, tools=True)
         settings.function_choice_behavior = FunctionChoiceBehavior.Auto(
             filters={"included_functions": ["web-fetch_page"]},
@@ -469,4 +487,4 @@ class WebsiteAgentRunner:
             arguments=KernelArguments(settings=settings),
         )
         response = await agent.get_response(messages=task)
-        return parse_model(str(response.message.content), Findings).findings
+        return WebRun(parse_model(str(response.message.content), Findings).findings, tools.refused)

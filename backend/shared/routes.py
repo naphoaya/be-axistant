@@ -366,7 +366,7 @@ async def history_read():
 
 @bp.get("/history/export")
 async def history_export():
-    """One assistant answer of the user's chat history as a Word (format=docx) or Excel (format=xlsx) file,
+    """One assistant answer of the user's chat history as a Word (docx), Excel (xlsx) or PowerPoint (pptx) file,
     with the question before it and the sources the answer cited. An answer the user asked to have as a
     file (its message has "file") is the document itself: titled by its first heading, in the format asked
     for unless `format` says otherwise, without the question and date."""
@@ -377,8 +377,8 @@ async def history_export():
     conversation_id = request.args.get("conversation_id", "")
     message_id = request.args.get("message_id", "")
     fmt = (request.args.get("format") or "").lower()
-    if fmt and fmt not in ("docx", "xlsx"):
-        raise BadRequest("format must be docx or xlsx")
+    if fmt and fmt not in ("docx", "xlsx", "pptx"):
+        raise BadRequest("format must be docx, xlsx or pptx")
     conversation = await history.get_conversation(user.user_id, conversation_id)
     if not conversation:
         return jsonify({"error": "Conversation not found"}), 404
@@ -396,12 +396,12 @@ async def history_export():
             citations = []
     file = answer.get("file") if isinstance(answer.get("file"), dict) else None
     fmt = fmt or (file or {}).get("format") or "docx"
-    if fmt not in ("docx", "xlsx"):
+    if fmt not in ("docx", "xlsx", "pptx"):
         fmt = "docx"
     citations = citations if isinstance(citations, list) else []
     if file:
         title, body = document_title(file_body(str(answer["content"])))
-        name = re.sub(r"\.(docx|xlsx)$", "", str(file.get("name") or ""), flags=re.IGNORECASE)
+        name = re.sub(r"\.(docx|xlsx|pptx)$", "", str(file.get("name") or ""), flags=re.IGNORECASE)
         document = ExportDocument(
             title=title or name or "ไฟล์จากแชต",
             answer=promote_headings(body),

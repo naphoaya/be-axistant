@@ -198,6 +198,9 @@ class Settings(BaseSettings):
     external_max_fetches: int = 8  # pages the model may open per question: list pages, then the news itself
     external_fetch_timeout_seconds: float = 15.0
     external_page_max_chars: int = 6000
+    # Foundry Web Search (Bing) for whitelisted sites that refuse our requests, e.g. Cloudflare 403 to Azure.
+    # The skill's query then goes to Bing, outside the Azure compliance boundary (web_search.py).
+    external_web_search: bool = True
 
     # Orchestrator
     skills_config_path: str = str(BASE_DIR / "backend" / "uc01_chat" / "config" / "skills.json")

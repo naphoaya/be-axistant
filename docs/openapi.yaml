@@ -34,7 +34,7 @@ tags:
     description: กิจกรรมล่าสุดของผู้ใช้ใน UC นี้ สำหรับหน้าแรก
   - name: ไฟล์อ้างอิง
   - name: งานตั้งเวลา
-    description: งานที่ระบบถามคำสั่งงานตามรอบเวลา ส่งผลเข้าแชต และส่งออกเป็น Word หรือ Excel ใช้ Cosmos DB เดียวกับประวัติแชท
+    description: งานที่ระบบถามคำสั่งงานตามรอบเวลา ส่งผลเข้าแชต และส่งออกเป็น Word Excel หรือ PowerPoint ใช้ Cosmos DB เดียวกับประวัติแชท
   - name: หน้าทดสอบ
     description: เปิดเมื่อ `DEV_UI_ENABLED=true` และ `APP_ENV` ไม่ใช่ prod
 
@@ -125,7 +125,7 @@ paths:
       description: |
         ส่งคำถามให้ orchestrator ตอบพร้อม citation โดยไม่บันทึกลง Cosmos DB ข้อความ user สุดท้ายคือคำถาม ข้อความ user และ assistant ก่อนหน้าใช้เป็นบริบทตาม `HISTORY_TURNS` ส่วนข้อความ role tool ถูกข้าม
         ไฟล์แนบ: ส่ง id ใน `attachments` ของ request หรือของข้อความ user ข้อใดก็ได้ ระบบอ่านไฟล์ของทุกข้อความ user ที่ส่งมา (ต้องตั้งค่าประวัติแชทเพราะไฟล์เก็บใน Cosmos DB)
-        สร้างไฟล์: ถ้าคำถามขอผลลัพธ์เป็น Word หรือ Excel หรือส่ง `file` มา response มี `file` (ไม่มี url เพราะ endpoint นี้ไม่บันทึกคำตอบ ดาวน์โหลดได้เมื่อถามผ่าน `/history/generate`)
+        สร้างไฟล์: ถ้าคำถามขอผลลัพธ์เป็น Word Excel หรือ PowerPoint หรือส่ง `file` มา response มี `file` (ไม่มี url เพราะ endpoint นี้ไม่บันทึกคำตอบ ดาวน์โหลดได้เมื่อถามผ่าน `/history/generate`)
       operationId: conversation
       requestBody:
         required: true
@@ -176,7 +176,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/ChatResponse"}
         "400":
-          description: ไม่มีข้อความ user แนบไฟล์เกิน `ATTACHMENT_MAX_PER_MESSAGE` (5) ไฟล์ต่อคำถาม หรือ `file` ไม่ใช่ docx หรือ xlsx (ไม่บันทึกอะไร)
+          description: ไม่มีข้อความ user แนบไฟล์เกิน `ATTACHMENT_MAX_PER_MESSAGE` (5) ไฟล์ต่อคำถาม หรือ `file` ไม่ใช่ docx xlsx หรือ pptx (ไม่บันทึกอะไร)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -468,7 +468,7 @@ paths:
   /history/export:
     get:
       tags: [ประวัติแชท]
-      summary: ส่งออกคำตอบในแชตเป็น Word หรือ Excel
+      summary: ส่งออกคำตอบในแชตเป็น Word Excel หรือ PowerPoint
       description: |
         คำตอบหนึ่งข้อความพร้อมคำถามก่อนหน้าและแหล่งอ้างอิงของคำตอบนั้น รูปแบบไฟล์เหมือน `GET /tasks/{task_id}/runs/{run_id}/export`
         คำตอบที่ผู้ใช้ขอเป็นไฟล์ (ข้อความมี `file`) ได้ไฟล์ที่เป็นตัวเอกสาร ใช้ชื่อเรื่องบรรทัดแรกเป็นชื่อเอกสาร ไม่มีคำถามและวันที่ตอบ และไม่มีประโยคแนะนำให้ถามใหม่ของคำตอบที่ข้อมูลไม่ครบ ตั้งชื่อไฟล์ตาม `file.name` และถ้าไม่ส่ง `format` จะใช้รูปแบบที่ขอไว้
@@ -487,7 +487,7 @@ paths:
       responses:
         "200": {$ref: "#/components/responses/ExportFile"}
         "400":
-          description: format ไม่ใช่ docx หรือ xlsx
+          description: format ไม่ใช่ docx xlsx หรือ pptx
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -749,7 +749,7 @@ paths:
       tags: [งานตั้งเวลา]
       summary: สร้างงานตั้งเวลา
       description: |
-        บันทึกคำสั่งงานและรอบเวลา ระบบถามคำสั่งงานในนามผู้สร้างตามรอบ ด้วยสิทธิ์ของผู้สร้าง ณ เวลาที่ทำงาน แล้วส่งผลเข้าแชตของผู้สร้าง (บทสนทนา "งานตั้งเวลา: ชื่องาน" หนึ่งบทสนทนาต่องาน) และเก็บผลไว้ในรอบงานเพื่อส่งออกเป็น Word หรือ Excel
+        บันทึกคำสั่งงานและรอบเวลา ระบบถามคำสั่งงานในนามผู้สร้างตามรอบ ด้วยสิทธิ์ของผู้สร้าง ณ เวลาที่ทำงาน แล้วส่งผลเข้าแชตของผู้สร้าง (บทสนทนา "งานตั้งเวลา: ชื่องาน" หนึ่งบทสนทนาต่องาน) และเก็บผลไว้ในรอบงานเพื่อส่งออกเป็น Word Excel หรือ PowerPoint
 
         เมื่อเปิดหน้าทดสอบ ระบบจำค่า `X-Dev-Department` และ `X-Dev-Scope` ตอนสร้างงาน และใช้ค่านั้นทุกรอบ
       operationId: createTask
@@ -1105,9 +1105,9 @@ paths:
       tags: [งานตั้งเวลา]
       summary: รายงานของงาน (คำตอบทุกรอบรวมเป็นไฟล์เดียว)
       description: |
-        รวมคำตอบของทุกรอบที่สำเร็จ เรียงจากรอบแรกไปรอบล่าสุด ตามรูปแบบที่เลือกตอนสร้างงาน (output excel ได้ Excel ส่วน word และ chat ได้ Word) หน้า UI ใช้ลิงก์ใน `export.url` ของงาน
+        รวมคำตอบของทุกรอบที่สำเร็จ เรียงจากรอบแรกไปรอบล่าสุด ตามรูปแบบที่เลือกตอนสร้างงาน (output excel ได้ Excel, powerpoint ได้ PowerPoint ส่วน word และ chat ได้ Word) หน้า UI ใช้ลิงก์ใน `export.url` ของงาน
         ส่วนหัวมีชื่องาน คำสั่งงาน รอบเวลา จำนวนรอบพร้อมวันที่รอบแรกและรอบล่าสุด และวันที่ส่งออก แต่ละรอบเป็นหนึ่งส่วน หัวข้อ "รอบ N: วันเวลา" (ต่อท้าย "(สั่งรันเอง)" ถ้าสั่งรันเอง) ตามด้วยช่วงข้อมูล คำตอบ และแหล่งอ้างอิงของรอบนั้น
-        Word มีตารางแหล่งอ้างอิงใต้แต่ละรอบ Excel มีชีต "ผลลัพธ์" ที่เรียงทุกรอบ ชีต "รอบ N ตาราง M" ต่อหนึ่งตารางในคำตอบ และชีต "แหล่งอ้างอิง" ที่มีคอลัมน์รอบ เครื่องหมาย [docN] ในแต่ละรอบเปลี่ยนเป็น [N] ตามแหล่งอ้างอิงของรอบนั้น
+        Word มีตารางแหล่งอ้างอิงใต้แต่ละรอบ PowerPoint มีสไลด์หัวรอบ สไลด์คำตอบ และสไลด์แหล่งอ้างอิงของแต่ละรอบ Excel มีชีต "ผลลัพธ์" ที่เรียงทุกรอบ ชีต "รอบ N ตาราง M" ต่อหนึ่งตารางในคำตอบ และชีต "แหล่งอ้างอิง" ที่มีคอลัมน์รอบ เครื่องหมาย [docN] ในแต่ละรอบเปลี่ยนเป็น [N] ตามแหล่งอ้างอิงของรอบนั้น
       operationId: exportTaskReport
       parameters:
         - $ref: "#/components/parameters/TaskId"
@@ -1124,8 +1124,9 @@ paths:
   /tasks/{task_id}/runs/{run_id}/export:
     get:
       tags: [งานตั้งเวลา]
-      summary: ส่งออกผลของรอบงานเป็น Word หรือ Excel
+      summary: ส่งออกผลของรอบงานเป็น Word Excel หรือ PowerPoint
       description: |
+        PowerPoint มีสไลด์ชื่องานพร้อมคำสั่งงานและวันที่ทำงาน แบ่งคำตอบเป็นสไลด์ตามหัวข้อ ข้อความหรือตารางที่ยาวต่อไปยังสไลด์ "(ต่อ)" และมีสไลด์แหล่งอ้างอิงท้ายสุด
         Word มีชื่องาน คำสั่งงาน วันที่ทำงาน ช่วงข้อมูล คำตอบ และตารางแหล่งอ้างอิง Excel มีชีต "ผลลัพธ์" ชีต "ตาราง N" ต่อหนึ่งตารางในคำตอบ (ตัวเลขเป็นตัวเลข หัวตารางตรึงไว้และมีตัวกรอง) และชีต "แหล่งอ้างอิง" เครื่องหมาย [docN] ในคำตอบเปลี่ยนเป็น [N] ตามลำดับแหล่งอ้างอิง
       operationId: exportTaskRun
       parameters:
@@ -1135,7 +1136,7 @@ paths:
       responses:
         "200": {$ref: "#/components/responses/ExportFile"}
         "400":
-          description: format ไม่ใช่ docx หรือ xlsx
+          description: format ไม่ใช่ docx xlsx หรือ pptx
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -1297,8 +1298,8 @@ components:
       name: format
       in: query
       required: false
-      description: "`docx` = Word, `xlsx` = Excel"
-      schema: {type: string, enum: [docx, xlsx], default: docx}
+      description: "`docx` = Word, `xlsx` = Excel, `pptx` = PowerPoint"
+      schema: {type: string, enum: [docx, xlsx, pptx], default: docx}
 
   responses:
     BadRequest:
@@ -1380,6 +1381,8 @@ components:
           schema: {type: string, format: binary}
         application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
           schema: {type: string, format: binary}
+        application/vnd.openxmlformats-officedocument.presentationml.presentation:
+          schema: {type: string, format: binary}
   schemas:
     Error:
       type: object
@@ -1448,8 +1451,8 @@ components:
           items: {type: string}
         file:
           type: string
-          enum: [docx, xlsx]
-          description: ขอให้ทำคำตอบเป็นไฟล์ Word (`docx`, รับ `word` ด้วย) หรือ Excel (`xlsx`, รับ `excel` ด้วย) ถ้าไม่ส่ง router ดูจากคำถามเอง เช่น "ทำเป็น Excel"
+          enum: [docx, xlsx, pptx]
+          description: ขอให้ทำคำตอบเป็นไฟล์ Word (`docx`, รับ `word` ด้วย) Excel (`xlsx`, รับ `excel` ด้วย) หรือ PowerPoint (`pptx`, รับ `ppt` และ `powerpoint` ด้วย) ถ้าไม่ส่ง router ดูจากคำถามเอง เช่น "ทำเป็น Excel" หรือ "ทำเป็นสไลด์"
     GenerateRequest:
       type: object
       required: [messages]
@@ -1467,15 +1470,15 @@ components:
           items: {type: string}
         file:
           type: string
-          enum: [docx, xlsx]
-          description: ขอให้ทำคำตอบเป็นไฟล์ Word (`docx`, รับ `word` ด้วย) หรือ Excel (`xlsx`, รับ `excel` ด้วย) ถ้าไม่ส่ง router ดูจากคำถามเอง เช่น "ทำเป็น Excel"
+          enum: [docx, xlsx, pptx]
+          description: ขอให้ทำคำตอบเป็นไฟล์ Word (`docx`, รับ `word` ด้วย) Excel (`xlsx`, รับ `excel` ด้วย) หรือ PowerPoint (`pptx`, รับ `ppt` และ `powerpoint` ด้วย) ถ้าไม่ส่ง router ดูจากคำถามเอง เช่น "ทำเป็น Excel" หรือ "ทำเป็นสไลด์"
     GeneratedFile:
       type: object
       description: ไฟล์ที่ทำจากคำตอบ หน้า UI แสดงเป็นการ์ดไฟล์พร้อมปุ่มดาวน์โหลด และใช้คำตอบ (Markdown) เป็นตัวอย่างเนื้อหา
       properties:
         format:
           type: string
-          enum: [docx, xlsx]
+          enum: [docx, xlsx, pptx]
         name:
           type: string
           description: ชื่อไฟล์ ตั้งจากชื่อเรื่องบรรทัดแรกของคำตอบ หรือจากคำถาม
@@ -1616,7 +1619,7 @@ components:
           type: object
           description: มีเฉพาะคำตอบที่ผู้ใช้ขอเป็นไฟล์ ดาวน์โหลดด้วย `GET /history/export?conversation_id=...&message_id=<id>`
           properties:
-            format: {type: string, enum: [docx, xlsx]}
+            format: {type: string, enum: [docx, xlsx, pptx]}
             name: {type: string}
     ViewerLink:
       type: object
@@ -1686,11 +1689,12 @@ components:
           description: filepath ของเอกสารใน index ใช้เมื่อ document_scope เป็น selected
         output:
           type: string
-          enum: [chat, word, excel]
+          enum: [chat, word, excel, powerpoint]
           default: chat
           description: >-
-            รูปแบบผลลัพธ์ที่เลือกตอนสร้างงาน (ข้อความในแชต, Word, Excel) คำตอบทุกรอบอยู่ในแชตเสมอ
-            รายงานของงาน (GET /tasks/{task_id}/export) เป็น Excel เมื่อเลือก excel นอกนั้นเป็น Word
+            รูปแบบผลลัพธ์ที่เลือกตอนสร้างงาน (ข้อความในแชต, Word, Excel, PowerPoint) คำตอบทุกรอบอยู่ในแชตเสมอ
+            รายงานของงาน (GET /tasks/{task_id}/export) เป็น Excel เมื่อเลือก excel เป็น PowerPoint เมื่อเลือก powerpoint
+            นอกนั้นเป็น Word งาน powerpoint ขอให้คำตอบแต่ละรอบแบ่งเป็นหัวข้อสั้น ๆ เพื่อทำสไลด์
             และ excel ขอให้คำตอบสรุปรายการเป็นตารางด้วย
         notify: {type: boolean, default: true, description: แสดงใน `/tasks/notifications` เมื่อทำงานเสร็จหรือไม่สำเร็จ}
     Task:
@@ -1718,7 +1722,7 @@ components:
               type: object
               description: รายงานของงานตามรูปแบบที่เลือก
               properties:
-                format: {type: string, enum: [docx, xlsx]}
+                format: {type: string, enum: [docx, xlsx, pptx]}
                 url: {type: string, example: "/tasks/TSK-1A2B3C4D5E/export"}
             audit:
               type: array
@@ -1747,7 +1751,7 @@ components:
         error: {type: string, example: ไม่มีสิทธิ์ใช้ข้อมูลในระบบนี้ จึงทำงานรอบนี้ไม่ได้}
         period_start: {type: string, format: date-time, nullable: true}
         period_end: {type: string, format: date-time}
-        output: {type: string, enum: [chat, word, excel], description: รูปแบบผลลัพธ์ของงานตอนที่รอบนี้ทำงาน}
+        output: {type: string, enum: [chat, word, excel, powerpoint], description: รูปแบบผลลัพธ์ของงานตอนที่รอบนี้ทำงาน}
         chat_conversation_id: {type: string}
         chat_message_id: {type: string, description: id ของคำตอบในแชต}
         read: {type: boolean}
@@ -1757,6 +1761,7 @@ components:
           properties:
             docx: {type: string, example: "/tasks/TSK-1A2B3C4D5E/runs/TR-9F8E7D6C5B/export?format=docx"}
             xlsx: {type: string}
+            pptx: {type: string}
     TaskRunDetail:
       allOf:
         - {$ref: "#/components/schemas/TaskRun"}

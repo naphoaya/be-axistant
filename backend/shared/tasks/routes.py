@@ -33,7 +33,7 @@ FIELD_MESSAGES = {
     "instruction": "กรอกคำสั่งงานอย่างน้อย 10 ตัวอักษร (ไม่เกิน 4,000 ตัวอักษร)",
     "documents": "เลือกเอกสารอย่างน้อย 1 รายการ เมื่อขอบเขตเป็นเอกสารที่เลือก",
     "schedule": "รอบเวลาไม่ถูกต้อง",
-    "output": "รูปแบบผลลัพธ์ต้องเป็นข้อความในแชต Word หรือ Excel",
+    "output": "รูปแบบผลลัพธ์ต้องเป็นข้อความในแชต Word Excel หรือ PowerPoint",
 }
 
 
@@ -51,9 +51,9 @@ class TaskInput(BaseModel):
     schedule: Schedule = Field(default_factory=Schedule)
     document_scope: Literal["all", "changed", "selected"] = "changed"
     documents: list[str] = Field(default_factory=list, max_length=50)  # index filepaths for "selected"
-    # Every run's answer goes to the chat; word or excel is also the format of the task's report
-    # (GET /tasks/<id>/export), and a chat task's report is Word
-    output: Literal["chat", "word", "excel"] = "chat"
+    # Every run's answer goes to the chat; word, excel or powerpoint is also the format of the task's
+    # report (GET /tasks/<id>/export), and a chat task's report is Word
+    output: Literal["chat", "word", "excel", "powerpoint"] = "chat"
     notify: bool = True
 
     @field_validator("name", "instruction", mode="before")
@@ -133,9 +133,13 @@ def with_start_date(values: TaskInput) -> dict:
     return schedule.model_dump(mode="json")
 
 
+REPORT_FORMATS = {"excel": "xlsx", "powerpoint": "pptx"}
+EXPORT_FORMATS = ("docx", "xlsx", "pptx")
+
+
 def report_format(task: dict) -> str:
-    """The task's report format: Excel when chosen, otherwise Word (also for tasks saved with "chat")."""
-    return "xlsx" if task.get("output") == "excel" else "docx"
+    """The task's report format: Excel or PowerPoint when chosen, otherwise Word (also for "chat")."""
+    return REPORT_FORMATS.get(task.get("output"), "docx")
 
 
 def task_view(task: dict, holidays=frozenset(), detail: bool = False) -> dict:
@@ -159,7 +163,7 @@ def run_view(task_id: str, run: dict, detail: bool = False) -> dict:
     view["started_text"] = thai_date(parse(run["started_at"]), True)
     if run.get("status") == "succeeded":
         base = f"/tasks/{task_id}/runs/{run['id']}/export"
-        view["downloads"] = {"docx": f"{base}?format=docx", "xlsx": f"{base}?format=xlsx"}
+        view["downloads"] = {fmt: f"{base}?format={fmt}" for fmt in EXPORT_FORMATS}
     return view
 
 
@@ -348,7 +352,8 @@ async def get_run(task_id: str, run_id: str):
 @bp.get("/tasks/<task_id>/export")
 async def export_report(task_id: str):
     """Every successful run of the task, oldest first, as one report in the format chosen for the task
-    (output "excel" gives Excel, otherwise Word). Each run is a section with its date, answer and sources."""
+    (output "excel" gives Excel, "powerpoint" PowerPoint, otherwise Word). Each run is a section with its
+    date, answer and sources."""
     user = await current_user()
     task = await own_task(user.user_id, task_id)
     runs = [r for r in await runner().store.list_runs(user.user_id, task_id, limit=None) if r.get("status") == "succeeded"]
@@ -390,11 +395,11 @@ async def export_report(task_id: str):
 
 @bp.get("/tasks/<task_id>/runs/<run_id>/export")
 async def export_run(task_id: str, run_id: str):
-    """The answer of a run as a Word (format=docx) or Excel (format=xlsx) file."""
+    """The answer of a run as a Word (format=docx), Excel (xlsx) or PowerPoint (pptx) file."""
     user = await current_user()
     fmt = request.args.get("format", "docx").lower()
-    if fmt not in ("docx", "xlsx"):
-        raise BadRequest("format must be docx or xlsx")
+    if fmt not in EXPORT_FORMATS:
+        raise BadRequest("format must be docx, xlsx or pptx")
     run = await own_run(user.user_id, task_id, run_id)
     if run.get("status") != "succeeded":
         return jsonify({"error": "รอบนี้ยังไม่มีผลลัพธ์ให้ส่งออก"}), 409

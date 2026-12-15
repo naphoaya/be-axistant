@@ -1,4 +1,5 @@
 """Word (.docx) and Excel (.xlsx) files of an answer, for scheduled task results and chat answers.
+PowerPoint (.pptx) files are in export_pptx.py, from the same blocks.
 
 The files are written as Office Open XML with the standard library (zipfile), so no Office library is
 needed on the server. The answer's Markdown is read into blocks: headings, paragraphs, bullet and numbered
@@ -28,6 +29,7 @@ DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.docu
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 INVALID_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
 DOC_REF = re.compile(r"\[doc(\d+)\]")
+THAI_MARKS = re.compile("[ัิ-ฺ็-๎]")  # vowels and tone marks above or below a letter
 FILENAME_UNSAFE = re.compile(r'[\\/:*?"<>|\x00-\x1f]+')
 
 
@@ -131,7 +133,11 @@ def build(document: ExportDocument, fmt: str, filename: str) -> ExportFile:
         return ExportFile(f"{filename}.docx", DOCX_TYPE, build_docx(document))
     if fmt == "xlsx":
         return ExportFile(f"{filename}.xlsx", XLSX_TYPE, build_xlsx(document))
-    raise ValueError(f"Unknown export format {fmt!r}; use docx or xlsx")
+    if fmt == "pptx":
+        from backend.shared.export_pptx import PPTX_TYPE, build_pptx  # export_pptx builds on this module
+
+        return ExportFile(f"{filename}.pptx", PPTX_TYPE, build_pptx(document))
+    raise ValueError(f"Unknown export format {fmt!r}; use docx, xlsx or pptx")
 
 
 # Markdown blocks
@@ -374,10 +380,51 @@ def table_align(rows: list[list[str]], align: list[str], columns: int) -> list[s
     return out
 
 
-def _w_table(header: list[str], rows: list[list[str]], widths: list[int] | None = None, align: list[str] | None = None) -> str:
+PAGE_TWIPS = 9638  # A4 width less 2 cm margins, in twentieths of a point
+CHAR_TWIPS = 110  # one character of 10 pt Tahoma, about
+CELL_TWIPS = 260  # the left and right cell margins and a little room
+WORD_CHARS = 12  # a column has room for words up to this long; longer words, URLs and Thai runs wrap
+
+
+def table_widths(header: list[str], rows: list[list[str]], total: int = PAGE_TWIPS) -> list[int]:
+    """Column widths that add up to the page width, so a column of numbers or short codes stays narrow.
+    A table whose text fits on one line per cell gives each column what it needs, and the room left goes
+    to the columns of text, by size; columns of numbers, or empty ones, keep what they need. A longer
+    table gives each column room for its longest word, then shares the rest by how much more each needs.
+    Thai vowel and tone marks take no width."""
     columns = len(header)
-    total = 9638  # A4 width less 2 cm margins, in twentieths of a point
-    widths = widths or [total // columns] * columns
+    want, least = [1.0] * columns, [1.0] * columns
+    for r, row in enumerate([header, *rows]):
+        scale = 1.1 if r == 0 else 1.0  # the header row is bold
+        for c in range(columns):
+            text = THAI_MARKS.sub("", plain(row[c] if c < len(row) else ""))
+            longest = max(len(line) for line in text.split("\n"))
+            word = min(max((len(w) for w in text.split()), default=0), WORD_CHARS)
+            want[c] = max(want[c], longest * scale)
+            least[c] = max(least[c], word * scale)
+    want = [CELL_TWIPS + CHAR_TWIPS * w for w in want]
+    least = [CELL_TWIPS + CHAR_TWIPS * w for w in least]
+    if sum(least) >= total:  # very many columns
+        widths = [w * total / sum(least) for w in least]
+    elif sum(want) <= total:
+        numbers = [all(is_number_cell(row[c]) for row in rows if c < len(row) and plain(row[c]).strip()) for c in range(columns)]
+        grow = [0 if n else w for w, n in zip(want, numbers)]
+        grow = grow if any(grow) else want  # only numbers: in proportion
+        widths = [w + g * (total - sum(want)) / sum(grow) for w, g in zip(want, grow)]
+    else:
+        share = (total - sum(least)) / (sum(want) - sum(least))
+        widths = [low + (w - low) * share for w, low in zip(want, least)]
+    out = [int(w) for w in widths]
+    out[out.index(max(out))] += total - sum(out)
+    return out
+
+
+def _w_table(header: list[str], rows: list[list[str]], align: list[str] | None = None) -> str:
+    """A table with fixed column widths (table_widths), so Word keeps it inside the page and wraps long
+    text in its cell. With automatic layout Word widens columns to fit long text and the table runs off
+    the right edge of the page."""
+    columns = len(header)
+    widths = table_widths(header, rows)
     grid = "".join(f'<w:gridCol w:w="{w}"/>' for w in widths)
     jcs = table_align(rows, align or [], columns)
 
@@ -388,8 +435,8 @@ def _w_table(header: list[str], rows: list[list[str]], widths: list[int] | None 
         return f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>{shade}</w:tcPr>{_w_par(body, extra=ppr)}</w:tc>'
 
     out = [
-        '<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="5000" w:type="pct"/>'
-        '<w:tblLayout w:type="autofit"/></w:tblPr>',
+        f'<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="{sum(widths)}" w:type="dxa"/>'
+        '<w:tblLayout w:type="fixed"/></w:tblPr>',
         f"<w:tblGrid>{grid}</w:tblGrid>",
         '<w:tr><w:trPr><w:tblHeader/></w:trPr>' + "".join(cell(h, w, True, j) for h, w, j in zip(header, widths, jcs)) + "</w:tr>",
     ]
@@ -431,10 +478,10 @@ def build_docx(document: ExportDocument) -> bytes:
             elif b.kind == "rule":
                 body.append(_w_par("", extra='<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="1" w:color="BFBFBF"/></w:pBdr>'))
             elif b.kind == "table":
-                body.append(_w_table(b.header, b.rows, align=b.align))
+                body.append(_w_table(b.header, b.rows, b.align))
         if part.citations:
             body.append(_w_par(_w_run("แหล่งอ้างอิง"), "Heading2" if report else "Heading1"))
-            body.append(_w_table(["ลำดับ", "เอกสาร", "ตำแหน่ง", "ลิงก์"], [[r[0], r[1], r[3], r[4]] for r in citation_rows(part.citations)], [800, 4838, 1600, 2400], ["left"] * 4))
+            body.append(_w_table(["ลำดับ", "เอกสาร", "ตำแหน่ง", "ลิงก์"], [[r[0], r[1], r[3], r[4]] for r in citation_rows(part.citations)], ["left"] * 4))
     section = (
         '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>'
         '<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="709" w:footer="709" w:gutter="0"/></w:sectPr>'
@@ -605,6 +652,7 @@ def _x_sheet(rows: list[list[tuple]], widths: list[float], freeze: bool = False,
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'  # without it Excel ignores fitToWidth below
         f'<sheetViews>{view}</sheetViews><sheetFormatPr defaultRowHeight="15"/>'
         f"<cols>{cols}</cols><sheetData>{''.join(out)}</sheetData>"
         + (f'<autoFilter ref="{filter_ref}"/>' if filter_ref else "")

@@ -215,6 +215,7 @@
           <option value="">ตอบในแชต</option>
           <option value="docx">ไฟล์ Word</option>
           <option value="xlsx">ไฟล์ Excel</option>
+          <option value="pptx">ไฟล์ PowerPoint</option>
         </select>
         <textarea id="input" rows="2" placeholder="พิมพ์คำถาม กด Enter เพื่อส่ง (Shift+Enter ขึ้นบรรทัดใหม่)"></textarea>
         <button class="btn primary" id="send">ส่ง</button>
@@ -255,8 +256,8 @@
   const WEEKDAYS = ["จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส.", "อา."];  // 0 = Monday, as the backend counts
   const DOC_SCOPES = [["changed", "เฉพาะเรื่องที่เพิ่มหรือเปลี่ยนในรอบนั้น"], ["all", "ทุกเอกสาร"], ["selected", "เฉพาะเอกสารที่ระบุ"]];
   // Every run's answer is in the chat; Export gives Excel for excel and Word for the other two
-  const OUTPUTS = [["chat", "ข้อความในแชต"], ["word", "Word"], ["excel", "Excel (สรุปตัวเลขเป็นตาราง)"]];
-  const FORMAT_LABEL = { docx: "Word", xlsx: "Excel" };
+  const OUTPUTS = [["chat", "ข้อความในแชต"], ["word", "Word"], ["excel", "Excel (สรุปตัวเลขเป็นตาราง)"], ["powerpoint", "PowerPoint (สรุปเป็นสไลด์)"]];
+  const FORMAT_LABEL = { docx: "Word", xlsx: "Excel", pptx: "PowerPoint" };
   const RUN_WAIT_MS = 35 * 60 * 1000;  // longer than TASK_RUN_TIMEOUT_SECONDS can be set
 
   const state = {
@@ -445,7 +446,7 @@
   }
 
   // An answer the user asked to have as a file: GET /history/export makes it when downloaded
-  const FILE_KIND = { docx: "ไฟล์ Word", xlsx: "ไฟล์ Excel" };
+  const FILE_KIND = { docx: "ไฟล์ Word", xlsx: "ไฟล์ Excel", pptx: "ไฟล์ PowerPoint" };
   function fileCard(m, idx) {
     if (!m.file) return "";
     const action = m.file.url
@@ -1064,7 +1065,7 @@
     else if (last) lastText = `รอบล่าสุด ${last.started_text} ${RUN_STATUS[last.status] || last.status}` + (last.status === "failed" && last.error ? ": " + last.error : "");
     const active = t.status === "active";
     const upcoming = active ? (t.next_runs || []).map((r) => r.text) : [];  // GET /tasks/{id} next_runs
-    const format = (t.export && t.export.format) || (t.output === "excel" ? "xlsx" : "docx");
+    const format = (t.export && t.export.format) || ({ excel: "xlsx", powerpoint: "pptx" }[t.output] || "docx");
     const hasAnswers = state.runs.some((r) => r.status === "succeeded");
     bar.hidden = false;
     bar.innerHTML =

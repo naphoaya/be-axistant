@@ -122,7 +122,8 @@ class StubOrchestrator:
         self.file_formats.append(file_format)
         if self.delay:
             await asyncio.sleep(self.delay)
-        wanted = file_format or ("xlsx" if "เป็น Excel" in question else "docx" if "เป็น Word" in question else None)
+        asked = {"เป็น Excel": "xlsx", "เป็น Word": "docx", "เป็น PowerPoint": "pptx", "ทำสไลด์": "pptx"}
+        wanted = file_format or next((fmt for words, fmt in asked.items() if words in question), None)
         if wanted:  # the fake test server writes a small document when a file is asked for
             return OrchestratorResult(
                 answer=f"# ร่างจากคำถาม {question[:40]}\n\n## สาระสำคัญ\n\n| รายการ | ค่า |\n|---|---|\n| ค่าไฟ | 3.98 |\n\nตามระเบียบ [doc1]",
@@ -222,6 +223,8 @@ def test_question_carries_the_run_date_and_period():
     assert "ตั้งแต่ 7 ธันวาคม 2569 เวลา 08:00 น. ถึง 14 ธันวาคม 2569 เวลา 08:00 น." in question
     assert "ตาราง" in question
     assert thai_date(utc(2026, 12, 31, 17)) == "1 มกราคม 2570"
+    slides = compose_question({**task, "output": "powerpoint"}, utc(2026, 12, 14, 1), None)
+    assert "ทำเป็นสไลด์" in slides and "ตาราง" not in slides
 
 
 def test_changed_period_is_at_least_one_schedule_period():
@@ -325,6 +328,42 @@ def test_docx_table_columns_follow_markdown_alignment_and_numbers_go_right():
     assert "<w:jc" not in sources  # the sources table stays left-aligned
 
 
+def test_docx_tables_keep_fixed_widths_that_fit_the_page():
+    long = "ตรวจสอบรายการปรับปรุงและประมาณการเจ้าหนี้และค่าใช้จ่าย เช่น ค่าใช้จ่ายประมาณการ บัญชีจ่ายล่วงหน้า และการโอนบัญชี GR/IR"
+    answer = f"| ตรวจ | รายการตรวจ | หน่วยงาน | แหล่งอ้างอิง |\n|---|---|---|---|\n| ☐ | {long} | ส่วนบัญชีเจ้าหนี้ ธุรกิจก๊าซธรรมชาติ และสำนักงานใหญ่ | [doc1] [doc2] |"
+    citations = [{"title": "คู่มือปิดงวด", "page": "3"}, {"title": "a", "url": "https://example.com/" + "x" * 150}]
+    xml = zipfile.ZipFile(io.BytesIO(build(ExportDocument(title="t", answer=answer, citations=citations), "docx", "t").data)).read("word/document.xml").decode()
+    tables = xml.split("<w:tbl>")[1:]
+    assert len(tables) == 2
+    for table in tables:
+        grid = [int(w) for w in re.findall(r'<w:gridCol w:w="(\d+)"/>', table)]
+        assert sum(grid) == 9638 and '<w:tblW w:w="9638" w:type="dxa"/>' in table and '<w:tblLayout w:type="fixed"/>' in table
+        first_row = re.search(r"<w:tr>.*?</w:tr>", table).group()
+        assert [int(w) for w in re.findall(r'<w:tcW w:w="(\d+)"', first_row)] == grid
+    check, item, unit, refs = [int(w) for w in re.findall(r'<w:gridCol w:w="(\d+)"/>', tables[0])]
+    assert check < refs < unit < item  # the long text gets the room, the check box column stays narrow
+    assert check >= 260 + 110 * 4  # still wide enough for the header "ตรวจ" on one line
+
+
+def test_short_tables_fill_the_page_and_number_columns_stay_narrow():
+    from backend.shared.export import table_widths
+    number, title, where, link = table_widths(["ลำดับ", "เอกสาร", "ตำแหน่ง", "ลิงก์"], [["1", "FD บัญชี", "หน้า 12-14", ""], ["12", "มติ ครม.", "หน้า 3", ""]])
+    assert number + title + where + link == 9638 and number < 1000 and link < 1000
+    assert 3000 < title < where  # the two text columns share the room by size
+    widths = table_widths(["ชื่อ", "ราคา"], [["ค่าไฟ", "3.98"], ["ค่าน้ำ", "1,250.50"]])
+    assert sum(widths) == 9638 and widths[1] < 1500
+    assert table_widths(["ปี", "ค่า"], [["2569", "3.98"]]) == [4819, 4819]  # only numbers: in proportion
+    assert table_widths(["ก"], [["ข"]]) == [9638]
+
+
+def test_xlsx_sheets_print_one_page_wide():
+    answer = "สรุป [doc1]\n\n| รายการ | ค่า |\n|---|---|\n| ก | 1 |"
+    book = openpyxl.load_workbook(io.BytesIO(build(ExportDocument(title="ผล", answer=answer, citations=[{"title": "มติ"}]), "xlsx", "ผล").data))
+    for sheet in book.worksheets:
+        assert sheet.sheet_properties.pageSetUpPr.fitToPage
+        assert sheet.page_setup.fitToWidth == 1 and sheet.page_setup.fitToHeight == 0 and sheet.page_setup.orientation == "landscape"
+
+
 def test_xlsx_keeps_bold_group_rows_bold():
     answer = "| กลุ่ม | ราคา |\n|---|---:|\n| **EAST** | **5.6589** [doc1] |\n| Arthit | 7.9590 |"
     table = openpyxl.load_workbook(io.BytesIO(build(ExportDocument(title="t", answer=answer), "xlsx", "t").data))["ตาราง 1"]
@@ -364,7 +403,7 @@ async def test_task_lifecycle_runs_posts_to_chat_and_exports():
         conversations = await (await client.get("/history/list")).get_json()
         assert conversations[0]["title"].startswith("งานตั้งเวลา: ")
 
-        for fmt, kind in (("docx", "wordprocessingml"), ("xlsx", "spreadsheetml")):
+        for fmt, kind in (("docx", "wordprocessingml"), ("xlsx", "spreadsheetml"), ("pptx", "presentationml")):
             response = await client.get(full["downloads"][fmt])
             assert response.status_code == 200 and kind in response.headers["Content-Type"]
             assert f".{fmt}" in response.headers["Content-Disposition"]
@@ -445,16 +484,16 @@ async def test_report_has_every_successful_run_oldest_first_in_the_chosen_format
         assert book.sheetnames == ["ผลลัพธ์", "รอบ 1 ตาราง 1", "รอบ 2 ตาราง 1", "แหล่งอ้างอิง"]
 
 
-async def test_output_has_three_choices_and_a_chat_task_reports_in_word():
+async def test_output_has_four_choices_and_a_chat_task_reports_in_word():
     app, _, _ = make_app()
     async with app.test_app():
         client = app.test_client()
-        for output, fmt in (("chat", "docx"), ("word", "docx"), ("excel", "xlsx")):
+        for output, fmt in (("chat", "docx"), ("word", "docx"), ("excel", "xlsx"), ("powerpoint", "pptx")):
             task = await (await client.post("/tasks", json={**NEW_TASK, "output": output})).get_json()
             assert task["output"] == output and task["export"]["format"] == fmt
         response = await client.post("/tasks", json={**NEW_TASK, "output": "pdf"})
         assert response.status_code == 400
-        assert (await response.get_json())["errors"][0]["message"] == "รูปแบบผลลัพธ์ต้องเป็นข้อความในแชต Word หรือ Excel"
+        assert (await response.get_json())["errors"][0]["message"] == "รูปแบบผลลัพธ์ต้องเป็นข้อความในแชต Word Excel หรือ PowerPoint"
 
 
 async def test_form_errors_are_in_thai():
@@ -600,3 +639,25 @@ async def test_history_export_of_one_answer():
         assert book["ผลลัพธ์"]["B3"].value == "ค่าไฟเท่าไร" and book["แหล่งอ้างอิง"]["B2"].value == "มติ"
         assert (await client.get(f"/history/export?conversation_id={cid}&message_id=m1")).status_code == 404
         assert (await client.get(f"/history/export?conversation_id={cid}&message_id=m3&format=pdf")).status_code == 400
+
+
+async def test_a_powerpoint_task_reports_as_slides_with_a_slide_for_each_run():
+    app, svc, _ = make_app()
+    async with app.test_app():
+        client = app.test_client()
+        task = await (await client.post("/tasks", json={**NEW_TASK, "output": "powerpoint"})).get_json()
+        for _ in range(2):
+            await client.post(f"/tasks/{task['id']}/run")
+            await svc.tasks.wait()
+        response = await client.get(task["export"]["url"])
+        assert response.status_code == 200 and "presentationml" in response.headers["Content-Type"]
+        assert ".pptx" in response.headers["Content-Disposition"]
+        with zipfile.ZipFile(io.BytesIO(await response.get_data())) as deck:
+            slides = sorted((n for n in deck.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)), key=lambda n: int(re.sub(r"\D", "", n)))
+            text = [" ".join(re.findall(r"<a:t>([^<]*)</a:t>", deck.read(n).decode())) for n in slides]
+        assert task["name"] in text[0] and "คำสั่งงาน" in text[0]
+        assert sum(t.startswith("รอบ ") for t in text) == 2  # a heading slide for each run
+        assert sum("แหล่งอ้างอิง รอบ" in t for t in text) == 2
+        run = (await (await client.get(f"/tasks/{task['id']}")).get_json())["runs"][0]
+        bad = await client.get(f"/tasks/{task['id']}/runs/{run['id']}/export?format=pdf")
+        assert bad.status_code == 400 and "pptx" in (await bad.get_json())["error"]

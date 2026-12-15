@@ -1,5 +1,7 @@
+import asyncio
 import json
 import sys
+from types import SimpleNamespace
 from pathlib import Path
 
 import httpx
@@ -8,9 +10,11 @@ import pytest
 from backend.uc01_chat.external import ExternalSkill
 from backend.shared.mcp_runner import Finding
 from backend.shared.models import SkillCall, SkillDefinition, UserContext
+from backend.uc01_chat.web_search import WebSearchRunner, plain_text
 from backend.uc01_chat.websites import (
     BlockedUrl,
     PageFetcher,
+    WebRun,
     Website,
     WebsiteTools,
     check_url,
@@ -284,13 +288,43 @@ async def test_tool_reports_blocked_urls_and_stops_after_the_limit():
     assert "ครบจำนวน" in json.loads(await tools.fetch_page("https://www.erc.or.th/"))["error"]
 
 
+async def test_tool_records_hosts_that_refuse_our_requests():
+    def handler(request: httpx.Request):
+        if request.url.host == "example.org":
+            raise httpx.ConnectError("no route")
+        return httpx.Response(403 if request.url.path == "/news" else 404, headers=HTML, content=b"x")
+
+    tools = WebsiteTools(PageFetcher(transport=httpx.MockTransport(handler)), SITES, max_fetches=5)
+    assert json.loads(await tools.fetch_page("https://www.erc.or.th/missing"))["error"] == "HTTP 404"
+    assert tools.refused == set()  # a wrong URL is not a refusal
+    assert json.loads(await tools.fetch_page("https://www.erc.or.th/news"))["error"] == "HTTP 403"
+    assert "ConnectError" in json.loads(await tools.fetch_page("https://example.org/"))["error"]
+    assert tools.refused == {"www.erc.or.th", "example.org"}
+
+
 class FakeWebRunner:
-    def __init__(self):
+    def __init__(self, refused=()):
         self.websites = None
+        self.refused = set(refused)
 
     async def run(self, websites, task):
         self.websites = websites
-        return [Finding(title="มติ กกพ.", content="ตรึงค่าไฟ", source="https://www.erc.or.th/th/news-release/99", date="5 ส.ค. 2569")]
+        finding = Finding(title="มติ กกพ.", content="ตรึงค่าไฟ", source="https://www.erc.or.th/th/news-release/99", date="5 ส.ค. 2569")
+        return WebRun([finding], self.refused)
+
+
+class FakeWebSearch:
+    def __init__(self, error=None, delay=0.0):
+        self.websites = None
+        self.error = error
+        self.delay = delay
+
+    async def run(self, websites, task):
+        self.websites = websites
+        await asyncio.sleep(self.delay)
+        if self.error:
+            raise self.error
+        return [Finding(title="ข่าว ครม.", content="เห็นชอบ", source="https://www.erc.or.th/th/news/172140")]
 
 
 SKILL = SkillDefinition(id="market_news", agent="external", name="ข่าว", description="ข่าว")
@@ -311,6 +345,92 @@ async def test_external_skill_without_sources_for_the_user():
     skill = ExternalSkill(Settings(_env_file=None), runner=None, web_runner=FakeWebRunner(), websites=only_scoped)
     result = await skill.run(SkillCall(skill_id="market_news", query="x"), SKILL, user("UC-01-22"))
     assert result.error and not result.evidence
+
+
+async def test_refused_sites_are_searched_with_web_search():
+    search = FakeWebSearch()
+    skill = ExternalSkill(Settings(_env_file=None), None, FakeWebRunner(refused={"erc.or.th"}), SITES, search)
+    result = await skill.run(SkillCall(skill_id="market_news", query="มติ ครม."), SKILL, user("UC-01-6"))
+    assert [w.name for w in search.websites] == ["กกพ."]  # only the site that refused, www or not
+    assert [e.url for e in result.evidence] == [
+        "https://www.erc.or.th/th/news-release/99",
+        "https://www.erc.or.th/th/news/172140",
+    ]
+
+
+async def test_web_search_only_when_a_site_refused():
+    search = FakeWebSearch()
+    skill = ExternalSkill(Settings(_env_file=None), None, FakeWebRunner(), SITES, search)
+    result = await skill.run(SkillCall(skill_id="market_news", query="x"), SKILL, user("UC-01-6"))
+    assert search.websites is None and len(result.evidence) == 1
+
+
+async def run_refused(search, timeout=60.0):
+    settings = Settings(_env_file=None, skill_timeout_seconds=timeout)
+    skill = ExternalSkill(settings, None, FakeWebRunner(refused={"www.erc.or.th"}), SITES, search)
+    result = await skill.run(SkillCall(skill_id="market_news", query="x"), SKILL, user("UC-01-6"))
+    return [e.url for e in result.evidence]
+
+
+async def test_failed_web_search_keeps_the_site_findings():
+    assert await run_refused(FakeWebSearch(error=RuntimeError("tool is blocked"))) == ["https://www.erc.or.th/th/news-release/99"]
+
+
+async def test_web_search_ends_before_the_skill_timeout(monkeypatch):
+    monkeypatch.setattr("backend.uc01_chat.external.WEB_SEARCH_MIN_SECONDS", 0.1)
+    monkeypatch.setattr("backend.uc01_chat.external.SKILL_RESERVE_SECONDS", 0.8)
+    assert await run_refused(FakeWebSearch(delay=5.0), timeout=1.0) == ["https://www.erc.or.th/th/news-release/99"]
+
+
+async def test_no_web_search_without_time_for_it():
+    search = FakeWebSearch()
+    assert await run_refused(search, timeout=10.0) == ["https://www.erc.or.th/th/news-release/99"]
+    assert search.websites is None  # 10 s - 3 s reserve is under WEB_SEARCH_MIN_SECONDS
+
+
+class FakeResponses:
+    def __init__(self, response):
+        self.response = response
+        self.kwargs = None
+
+    async def create(self, **kwargs):
+        self.kwargs = kwargs
+        return self.response
+
+
+def search_response(findings, opened=(), cited=()):
+    return SimpleNamespace(
+        output_text=json.dumps({"findings": findings}, ensure_ascii=False),
+        output=[
+            *(SimpleNamespace(type="web_search_call", action=SimpleNamespace(type="open_page", url=u)) for u in opened),
+            SimpleNamespace(
+                type="message",
+                content=[SimpleNamespace(annotations=[{"type": "url_citation", "url": u} for u in cited])],
+            ),
+        ],
+    )
+
+
+async def test_web_search_keeps_pages_of_the_refused_sites_only():
+    findings = [
+        {"title": "ครม.", "content": "เห็นชอบ 27 เรื่อง ([erc.or.th](https://www.erc.or.th/th/news/1))", "source": "https://www.erc.or.th/th/news/1"},
+        {"title": "ไฟล์", "content": "ดาต้าเซ็นเตอร์ [สรุป](https://www.erc.or.th/doc.pdf)", "source": "https://www.erc.or.th/doc.pdf#page=2"},
+        {"title": "นอก whitelist", "content": "x", "source": "https://news.example.net/1"},
+        {"title": "ไม่ได้เปิด", "content": "แต่งขึ้น", "source": "https://www.erc.or.th/th/news/999"},
+    ]
+    responses = FakeResponses(search_response(
+        findings, opened=["https://www.erc.or.th/th/news/1/"], cited=["https://www.erc.or.th/doc.pdf", "https://news.example.net/1"]
+    ))
+    kept = await WebSearchRunner(responses, "gpt-test").run([SITES[0]], "มติ ครม.")
+    assert [(f.title, f.content) for f in kept] == [("ครม.", "เห็นชอบ 27 เรื่อง"), ("ไฟล์", "ดาต้าเซ็นเตอร์ สรุป")]
+    (tool,) = responses.kwargs["tools"]
+    assert tool["type"] == "web_search" and tool["filters"] == {"allowed_domains": ["erc.or.th"]}
+    assert responses.kwargs["model"] == "gpt-test" and responses.kwargs["text"]["format"]["type"] == "json_schema"
+    assert "- erc.or.th" in responses.kwargs["instructions"]
+
+
+def test_plain_text_drops_markdown_links():
+    assert plain_text("ก ([a.go.th](https://a.go.th/x)) และ [ข](https://a.go.th/y)") == "ก และ ข"
 
 
 def test_shipped_whitelist_loads():

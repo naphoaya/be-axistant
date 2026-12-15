@@ -54,16 +54,17 @@ def chat_response(result: OrchestratorResult, history_metadata: dict, model: str
     }
 
 
-FILE_FORMATS = {"docx": "docx", "word": "docx", "xlsx": "xlsx", "excel": "xlsx"}
+FILE_FORMATS = {"docx": "docx", "word": "docx", "xlsx": "xlsx", "excel": "xlsx", "pptx": "pptx", "ppt": "pptx", "powerpoint": "pptx"}
 
 
 def requested_file(body: dict) -> str | None:
-    """The file the UI asks the answer to be written as: "file" is docx (or word) or xlsx (or excel)."""
+    """The file the UI asks the answer to be written as: "file" is docx (or word), xlsx (or excel) or
+    pptx (or ppt, powerpoint)."""
     value = body.get("file")
     if value in (None, "", "none"):
         return None
     if not isinstance(value, str) or value.lower() not in FILE_FORMATS:
-        raise BadRequest("file ต้องเป็น docx หรือ xlsx")
+        raise BadRequest("file ต้องเป็น docx xlsx หรือ pptx")
     return FILE_FORMATS[value.lower()]
 
 

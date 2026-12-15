@@ -58,6 +58,8 @@ def compose_question(task: dict, now: datetime, period_start: datetime | None) -
         lines.append(f"(เฉพาะเรื่องที่เพิ่มหรือเปลี่ยนแปลงตั้งแต่ {thai_date(period_start, True)} ถึง {thai_date(now, True)})")
     if task.get("output") == "excel":
         lines.append("(ถ้าข้อมูลมีหลายรายการ ให้สรุปเป็นตาราง)")
+    elif task.get("output") == "powerpoint":
+        lines.append("(สรุปเป็นหัวข้อ ## หัวข้อละไม่เกิน 6 ประเด็นสั้น ๆ เพื่อทำเป็นสไลด์)")
     return "\n".join(lines)
 
 

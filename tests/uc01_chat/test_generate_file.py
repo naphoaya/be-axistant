@@ -60,10 +60,12 @@ async def test_router_passes_on_the_file_asked_for_and_plans_content_for_it(regi
     assert (await router.plan("ระเบียบคืออะไร", [], **ask)).file == "none"
     system = llm.calls[0][1]
     assert "9. file:" in system and "ไฟล์ที่ผู้ใช้แนบมาไม่ใช่ไฟล์ที่ขอ" in system
+    assert "ให้ใช้ pptx" in system and "สรุป Presentation ที่เสนอต่อที่ประชุม คือ none" in system
 
 
 def test_the_composer_is_told_how_to_write_the_file_only_when_one_is_asked_for():
     assert FILE_RULES["docx"] in composer_system(file_format="docx")
+    assert "แต่ละหัวข้อ ## จะเป็นหนึ่งสไลด์" in composer_system(file_format="pptx")
     assert "ตาราง Markdown อย่างน้อยหนึ่งตาราง" in composer_system(file_format="xlsx")
     plain = composer_system()
     assert all(rule not in plain for rule in FILE_RULES.values())
@@ -199,10 +201,17 @@ async def test_the_ui_can_ask_for_a_file_and_a_wrong_value_is_refused_before_any
             await client.post("/history/generate", json={"messages": [{"role": "user", "content": "ร่างบันทึก"}], "file": "Word"})
         ).get_json()
         assert stub.file_formats[-1] == "docx" and data["file"]["format"] == "docx" and data["file"]["name"].endswith(".docx")
+        slides = await (
+            await client.post("/history/generate", json={"messages": [{"role": "user", "content": "สรุปขั้นตอน"}], "file": "PowerPoint"})
+        ).get_json()
+        assert stub.file_formats[-1] == "pptx" and slides["file"]["name"].endswith(".pptx")
+        deck = await client.get(slides["file"]["url"])
+        assert deck.status_code == 200 and "presentationml" in deck.headers["Content-Type"]
+        assert ".pptx" in deck.headers["Content-Disposition"]
 
         before = len(container.items)
         bad = await client.post("/history/generate", json={"messages": [{"role": "user", "content": "ร่าง"}], "file": "pdf"})
-        assert bad.status_code == 400 and "docx หรือ xlsx" in (await bad.get_json())["error"]
+        assert bad.status_code == 400 and "docx xlsx หรือ pptx" in (await bad.get_json())["error"]
         assert len(container.items) == before
 
         # Without history there is no saved answer to download, so the file has no link

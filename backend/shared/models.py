@@ -10,7 +10,7 @@ from pydantic.json_schema import SkipJsonSchema
 AgentKind = Literal["knowledge", "analytical", "external"]
 SourceType = Literal["document", "sql", "external", "attachment"]  # attachment: a file the user attached to the chat
 Intent = Literal["knowledge", "analytical", "external", "general", "chitchat", "unclear", "out_of_scope"]
-FileFormat = Literal["docx", "xlsx"]  # a file the user asked the chat to make from its answer
+FileFormat = Literal["docx", "xlsx", "pptx"]  # a file the user asked the chat to make from its answer
 
 
 class UserContext(BaseModel):
@@ -58,8 +58,8 @@ class RoutePlan(BaseModel):
     clarification: str | None = Field(
         default=None, description="Question to ask back when the request is unclear"
     )
-    file: Literal["none", "docx", "xlsx"] = Field(
-        default="none", description="ไฟล์ที่ผู้ใช้ขอให้ทำจากคำตอบ docx = Word, xlsx = Excel, none = ไม่ได้ขอไฟล์"
+    file: Literal["none", "docx", "xlsx", "pptx"] = Field(
+        default="none", description="ไฟล์ที่ผู้ใช้ขอให้ทำจากคำตอบ docx = Word, xlsx = Excel, pptx = PowerPoint, none = ไม่ได้ขอไฟล์"
     )
 
 

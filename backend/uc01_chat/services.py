@@ -18,6 +18,7 @@ from backend.uc01_chat.orchestrator import Orchestrator, Skill
 from backend.uc01_chat.router import Router
 from backend.uc01_chat.skills import SkillRegistry
 from backend.uc01_chat.tables import BlobTables, LocalTables, TablesExecutor
+from backend.uc01_chat.web_search import WebSearchRunner
 from backend.uc01_chat.websites import PageFetcher, WebsiteAgentRunner, load_websites
 
 logger = logging.getLogger(__name__)
@@ -82,8 +83,13 @@ async def build_services(settings: Settings) -> Services:
         )
         web_runner = WebsiteAgentRunner(llm, fetcher, settings.external_max_fetches)
         logger.info("External websites whitelisted: %d", len(websites))
+    web_search = None
+    if web_runner and settings.external_web_search:
+        service = settings.tool_service
+        web_search = WebSearchRunner(llm.responses(service), settings.deployment(service))
+        logger.info("Web Search for refused websites on %s", settings.deployment(service))
     if web_runner or any(s.kind == "external" and s.allowed_tools for s in settings.mcp_servers):
-        agents["external"] = ExternalSkill(settings, runner, web_runner, websites)
+        agents["external"] = ExternalSkill(settings, runner, web_runner, websites, web_search)
 
     logger.info("Agents available: %s", ", ".join(sorted(agents)) or "none")
     orchestrator = Orchestrator(
